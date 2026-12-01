@@ -13,7 +13,8 @@ import { useToast } from "@/hooks/use-toast";
 type Permission = "dashboard.view" | "clients.view" | "clients.manage" | "cashbox.view" | "cashbox.manage" | "payments.view" | "audit.view" | "access.manage";
 type Section = "dashboard" | "clients" | "cashbox" | "payments" | "activities" | "access";
 type AdminSession = { id: number; name: string; email: string; roleName: string; isOwner: boolean; permissions: Permission[] };
-type Client = { id: number; name: string; email: string; subscription_tier: string; subscription_status: string; account_status: string; subscription_expires_at?: string; created_at: string; approved_payments: number };
+type Client = { id: number; name: string; email: string; subscription_tier: string; subscription_status: string; account_status: string; subscription_expires_at?: string; created_at: string; approved_payments: number; admin_role?: string | null; admin_active?: boolean | null; admin_is_owner?: boolean; admin_invite_pending?: boolean };
+type InvitationResponse = { emailSent: boolean; inviteUrl?: string; invitation: { email: string; roleName: string } };
 type Payment = { id: number; user_name?: string; user_email?: string; status: string; transaction_amount: number; plan_tier: string; billing_cycle: string; payment_method_id?: string; created_at: string };
 type Message = { id: number; sender_type: "user" | "admin"; content: string; created_at: string };
 type ClientDetail = { user: Client; payments: Payment[]; chat: { id: number; status: string } | null; messages: Message[] };
@@ -136,6 +137,11 @@ export default function AdminPage() {
   const [confirmAction, setConfirmAction] = useState<{ title: string; description: string; actionLabel: string; run: () => Promise<void> } | null>(null);
   const [clientForm, setClientForm] = useState({ name: "", email: "", password: "", planTier: "free" });
   const [adminForm, setAdminForm] = useState({ email: "", roleKey: "support" });
+  const [promoteTarget, setPromoteTarget] = useState<Client | null>(null);
+  const [promoteRole, setPromoteRole] = useState("support");
+  const [promoting, setPromoting] = useState(false);
+  const [inviteLink, setInviteLink] = useState<{ email: string; url: string } | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [movementForm, setMovementForm] = useState({ movementType: "entry", amount: "", description: "", category: "", paymentMethod: "Pix", movementDate: new Date().toISOString().slice(0, 10) });
 
   const can = (permission: Permission) => Boolean(admin?.isOwner || admin?.permissions.includes(permission));
@@ -213,10 +219,44 @@ export default function AdminPage() {
     try { const data = await adminApi("/api/admin/create-temp-user", { method: "POST", body: JSON.stringify({ ...clientForm, customPassword: clientForm.password }) }); setCreateClientOpen(false); setClientForm({ name: "", email: "", password: "", planTier: "free" }); await loadSection("clients"); toast({ title: "Cliente criado", description: `Senha inicial: ${data.user.password}` }); }
     catch (error: any) { toast({ title: "Não foi possível criar", description: error.message, variant: "destructive" }); }
   };
+  // E-mail delivery is best-effort: when it fails the server keeps the invitation and returns the
+  // one-time link so it can be shared manually.
+  const handleInvitation = (data: InvitationResponse) => {
+    if (data.emailSent) {
+      toast({ title: "Convite enviado", description: `${data.invitation.email} receberá um e-mail para criar o acesso como ${data.invitation.roleName}.` });
+    } else if (data.inviteUrl) {
+      setLinkCopied(false);
+      setInviteLink({ email: data.invitation.email, url: data.inviteUrl });
+    }
+  };
   const createAdmin = async (event: FormEvent) => {
     event.preventDefault();
-    try { await adminApi("/api/admin/accounts", { method: "POST", body: JSON.stringify(adminForm) }); setCreateAdminOpen(false); setAdminForm({ email: "", roleKey: "support" }); await loadSection("access"); toast({ title: "Convite enviado", description: "O administrador definirá o próprio nome e senha pelo link recebido." }); }
+    try { const data = await adminApi("/api/admin/accounts", { method: "POST", body: JSON.stringify(adminForm) }); setCreateAdminOpen(false); setAdminForm({ email: "", roleKey: "support" }); await loadSection("access"); handleInvitation(data); }
     catch (error: any) { toast({ title: "Não foi possível enviar o convite", description: error.message, variant: "destructive" }); }
+  };
+  const openPromote = async (client: Client) => {
+    try {
+      if (!roles.length) setRoles((await adminApi("/api/admin/roles")).roles || []);
+      setPromoteRole("support");
+      setPromoteTarget(client);
+    } catch (error: any) { toast({ title: "Não foi possível carregar os papéis", description: error.message, variant: "destructive" }); }
+  };
+  const promoteClient = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!promoteTarget) return;
+    setPromoting(true);
+    try {
+      const data = await adminApi(`/api/admin/users/${promoteTarget.id}/promote`, { method: "POST", body: JSON.stringify({ roleKey: promoteRole }) });
+      setClients((current) => current.map((item) => item.id === promoteTarget.id ? { ...item, admin_invite_pending: true } : item));
+      setPromoteTarget(null);
+      handleInvitation(data);
+    } catch (error: any) { toast({ title: "Não foi possível tornar administrador", description: error.message, variant: "destructive" }); }
+    finally { setPromoting(false); }
+  };
+  const copyInviteLink = async () => {
+    if (!inviteLink) return;
+    try { await navigator.clipboard.writeText(inviteLink.url); setLinkCopied(true); }
+    catch { toast({ title: "Não foi possível copiar", description: "Selecione o link e copie manualmente.", variant: "destructive" }); }
   };
   const createMovement = async (event: FormEvent) => {
     event.preventDefault();
@@ -259,7 +299,7 @@ export default function AdminPage() {
 
           {!loading && section === "clients" && <section>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nome ou e-mail" className="h-11 max-w-md rounded-full" />{can("clients.manage") && <Button onClick={() => setCreateClientOpen(true)} className="h-11 rounded-full px-6">Novo cliente</Button>}</div>
-            <div className="mt-8 overflow-x-auto border-y border-border"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-4 font-medium">Cliente</th><th className="py-4 font-medium">Plano</th><th className="py-4 font-medium">Status</th><th className="py-4 font-medium">Desde</th><th className="py-4 text-right font-medium">Ações</th></tr></thead><tbody>{filteredClients.map((client) => <tr key={client.id} className="border-b border-border/70 last:border-0"><td className="py-4"><p className="text-sm font-medium">{client.name}</p><p className="mt-1 text-xs text-muted-foreground">{client.email}</p></td><td className="py-4 text-sm">{planName(client.subscription_tier)}</td><td className="py-4"><span className={`inline-flex rounded-full px-3 py-1 text-[11px] font-semibold ${client.account_status === "active" ? "bg-emerald-100 text-emerald-700" : client.account_status === "paused" ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700"}`}>{client.account_status === "active" ? "Ativo" : client.account_status === "paused" ? "Pausado" : "Bloqueado"}</span></td><td className="py-4 text-xs text-muted-foreground">{formatDate(client.created_at)}</td><td className="py-4 text-right"><DropdownMenu><DropdownMenuTrigger asChild><button aria-label={`Ações de ${client.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted/60">{dotButton}</button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-44 rounded-2xl p-2"><DropdownMenuItem onClick={() => openClient(client.id)} className="rounded-xl py-2.5">Ver mais</DropdownMenuItem>{can("clients.manage") && <><DropdownMenuSeparator/><DropdownMenuItem onClick={() => updateClient(client, client.account_status === "paused" ? "active" : "paused")} className="rounded-xl py-2.5">{client.account_status === "paused" ? "Ativar cliente" : "Pausar cliente"}</DropdownMenuItem><DropdownMenuItem onClick={() => updateClient(client, client.account_status === "banned" ? "active" : "banned")} className="rounded-xl py-2.5">{client.account_status === "banned" ? "Remover bloqueio" : "Bloquear cliente"}</DropdownMenuItem><DropdownMenuItem onClick={() => setConfirmAction({ title: "Excluir cliente?", description: `${client.name} e os dados vinculados serão removidos permanentemente.`, actionLabel: "Excluir cliente", run: () => deleteClient(client) })} className="rounded-xl py-2.5 text-destructive focus:text-destructive">Excluir cliente</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu></td></tr>)}</tbody></table>{filteredClients.length === 0 && <p className="py-16 text-center text-sm text-muted-foreground">Nenhum cliente encontrado.</p>}</div>
+            <div className="mt-8 overflow-x-auto border-y border-border"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-4 font-medium">Cliente</th><th className="py-4 font-medium">Plano</th><th className="py-4 font-medium">Status</th><th className="py-4 font-medium">Desde</th><th className="py-4 text-right font-medium">Ações</th></tr></thead><tbody>{filteredClients.map((client) => <tr key={client.id} className="border-b border-border/70 last:border-0"><td className="py-4"><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">{client.name}</p>{client.admin_role ? <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${client.admin_active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>Admin · {client.admin_role}{client.admin_active ? "" : " (desativado)"}</span> : client.admin_invite_pending ? <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700">Convite de admin pendente</span> : null}</div><p className="mt-1 text-xs text-muted-foreground">{client.email}</p></td><td className="py-4 text-sm">{planName(client.subscription_tier)}</td><td className="py-4"><span className={`inline-flex rounded-full px-3 py-1 text-[11px] font-semibold ${client.account_status === "active" ? "bg-emerald-100 text-emerald-700" : client.account_status === "paused" ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700"}`}>{client.account_status === "active" ? "Ativo" : client.account_status === "paused" ? "Pausado" : "Bloqueado"}</span></td><td className="py-4 text-xs text-muted-foreground">{formatDate(client.created_at)}</td><td className="py-4 text-right"><DropdownMenu><DropdownMenuTrigger asChild><button aria-label={`Ações de ${client.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted/60">{dotButton}</button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56 rounded-2xl p-2"><DropdownMenuItem onClick={() => openClient(client.id)} className="rounded-xl py-2.5">Ver mais</DropdownMenuItem>{can("access.manage") && !client.admin_role && client.account_status === "active" && <DropdownMenuItem onClick={() => openPromote(client)} className="rounded-xl py-2.5">{client.admin_invite_pending ? "Reenviar convite de admin" : "Tornar administrador"}</DropdownMenuItem>}{can("clients.manage") && <><DropdownMenuSeparator/><DropdownMenuItem onClick={() => updateClient(client, client.account_status === "paused" ? "active" : "paused")} className="rounded-xl py-2.5">{client.account_status === "paused" ? "Ativar cliente" : "Pausar cliente"}</DropdownMenuItem><DropdownMenuItem onClick={() => updateClient(client, client.account_status === "banned" ? "active" : "banned")} className="rounded-xl py-2.5">{client.account_status === "banned" ? "Remover bloqueio" : "Bloquear cliente"}</DropdownMenuItem><DropdownMenuItem onClick={() => setConfirmAction({ title: "Excluir cliente?", description: `${client.name} e os dados vinculados serão removidos permanentemente.`, actionLabel: "Excluir cliente", run: () => deleteClient(client) })} className="rounded-xl py-2.5 text-destructive focus:text-destructive">Excluir cliente</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu></td></tr>)}</tbody></table>{filteredClients.length === 0 && <p className="py-16 text-center text-sm text-muted-foreground">Nenhum cliente encontrado.</p>}</div>
           </section>}
 
           {!loading && section === "cashbox" && cashbox && <section>
@@ -298,6 +338,49 @@ export default function AdminPage() {
       <Dialog open={createAdminOpen} onOpenChange={setCreateAdminOpen}><DialogContent className="max-w-lg rounded-3xl p-7"><DialogTitle className="text-2xl">Convidar administrador</DialogTitle><DialogDescription>Informe somente o e-mail e escolha o papel. A pessoa criará o próprio nome e senha pelo link seguro.</DialogDescription><form onSubmit={createAdmin} className="mt-6 space-y-4"><Input type="email" placeholder="E-mail do administrador" value={adminForm.email} onChange={(event) => setAdminForm({ ...adminForm, email: event.target.value })} className="h-11 rounded-2xl" required/><Select value={adminForm.roleKey} onValueChange={(value) => setAdminForm({ ...adminForm, roleKey: value })}><SelectTrigger className="h-11 rounded-2xl"><SelectValue placeholder="Selecione o papel"/></SelectTrigger><SelectContent>{roles.map((role) => <SelectItem key={role.key} value={role.key}>{role.name}</SelectItem>)}</SelectContent></Select>{roles.find((role) => role.key === adminForm.roleKey) ? <div className="rounded-2xl border border-border bg-muted/20 p-4"><p className="text-sm font-semibold">{roles.find((role) => role.key === adminForm.roleKey)?.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{roles.find((role) => role.key === adminForm.roleKey)?.description}</p><div className="mt-3 flex flex-wrap gap-2">{roles.find((role) => role.key === adminForm.roleKey)?.permissions.map((permission) => <span key={permission} className="rounded-full bg-background px-3 py-1 text-[11px] text-muted-foreground">{permissionLabels.find((item) => item.id === permission)?.label || permission}</span>)}</div></div> : null}<Button type="submit" className="h-11 w-full rounded-full">Enviar convite</Button></form></DialogContent></Dialog>
 
       <Dialog open={movementOpen} onOpenChange={setMovementOpen}><DialogContent className="max-w-md rounded-3xl p-7"><DialogTitle className="text-2xl">Novo movimento</DialogTitle><DialogDescription>Registre uma entrada ou saída manual no caixa.</DialogDescription><form onSubmit={createMovement} className="mt-6 space-y-4"><Select value={movementForm.movementType} onValueChange={(value) => setMovementForm({ ...movementForm, movementType: value })}><SelectTrigger className="h-11 rounded-2xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="entry">Entrada</SelectItem><SelectItem value="exit">Saída</SelectItem></SelectContent></Select><Input type="number" min="0.01" step="0.01" placeholder="Valor" value={movementForm.amount} onChange={(event) => setMovementForm({ ...movementForm, amount: event.target.value })} className="h-11 rounded-2xl" required/><Input placeholder="Descrição" value={movementForm.description} onChange={(event) => setMovementForm({ ...movementForm, description: event.target.value })} className="h-11 rounded-2xl" required/><Input placeholder="Categoria" value={movementForm.category} onChange={(event) => setMovementForm({ ...movementForm, category: event.target.value })} className="h-11 rounded-2xl"/><Select value={movementForm.paymentMethod} onValueChange={(value) => setMovementForm({ ...movementForm, paymentMethod: value })}><SelectTrigger className="h-11 rounded-2xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="Pix">Pix</SelectItem><SelectItem value="Cartão">Cartão</SelectItem><SelectItem value="Boleto">Boleto</SelectItem><SelectItem value="Transferência">Transferência</SelectItem><SelectItem value="Dinheiro">Dinheiro</SelectItem><SelectItem value="Outro">Outro</SelectItem></SelectContent></Select><Input type="date" value={movementForm.movementDate} onChange={(event) => setMovementForm({ ...movementForm, movementDate: event.target.value })} className="h-11 rounded-2xl" required/><Button type="submit" className="h-11 w-full rounded-full">Salvar movimento</Button></form></DialogContent></Dialog>
+
+      <Dialog open={Boolean(promoteTarget)} onOpenChange={(open) => { if (!open) setPromoteTarget(null); }}>
+        <DialogContent className="max-w-lg rounded-3xl p-7">
+          <DialogTitle className="text-2xl">Tornar administrador</DialogTitle>
+          <DialogDescription className="leading-6">
+            {promoteTarget?.name} ({promoteTarget?.email}) receberá um convite para criar a senha do painel administrativo. O acesso de cliente continua igual.
+          </DialogDescription>
+          <form onSubmit={promoteClient} className="mt-6 space-y-4">
+            <Select value={promoteRole} onValueChange={setPromoteRole}>
+              <SelectTrigger className="h-11 rounded-2xl"><SelectValue placeholder="Selecione o papel" /></SelectTrigger>
+              <SelectContent>{roles.map((role) => <SelectItem key={role.key} value={role.key}>{role.name}</SelectItem>)}</SelectContent>
+            </Select>
+            {(() => {
+              const role = roles.find((item) => item.key === promoteRole);
+              if (!role) return null;
+              return (
+                <div className="rounded-2xl border border-border bg-muted/20 p-4">
+                  <p className="text-sm font-semibold">{role.name}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{role.description}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">{role.permissions.map((permission) => <span key={permission} className="rounded-full bg-background px-3 py-1 text-[11px] text-muted-foreground">{permissionLabels.find((item) => item.id === permission)?.label || permission}</span>)}</div>
+                </div>
+              );
+            })()}
+            <Button type="submit" disabled={promoting} className="h-11 w-full rounded-full">{promoting ? "Enviando..." : "Enviar convite de administrador"}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(inviteLink)} onOpenChange={(open) => { if (!open) setInviteLink(null); }}>
+        <DialogContent className="max-w-lg rounded-3xl p-7">
+          <DialogTitle className="text-2xl">Convite criado</DialogTitle>
+          <DialogDescription className="leading-6">
+            Não foi possível enviar o e-mail para {inviteLink?.email}. Envie este link para a pessoa. Ele só funciona uma vez e expira em 48 horas.
+          </DialogDescription>
+          <div className="mt-5 rounded-2xl border border-border bg-muted/20 p-4">
+            <p className="break-all font-mono text-xs leading-5">{inviteLink?.url}</p>
+          </div>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setInviteLink(null)} className="rounded-full">Fechar</Button>
+            <Button onClick={copyInviteLink} className="rounded-full px-5">{linkCopied ? "Link copiado" : "Copiar link"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(confirmAction)} onOpenChange={(open) => { if (!open) setConfirmAction(null); }}><DialogContent className="max-w-sm rounded-3xl p-6"><DialogTitle className="text-xl">{confirmAction?.title}</DialogTitle><DialogDescription className="mt-2 leading-6">{confirmAction?.description}</DialogDescription><div className="mt-6 flex justify-end gap-2"><Button variant="ghost" onClick={() => setConfirmAction(null)} className="rounded-full">Cancelar</Button><Button variant="destructive" onClick={async () => { const action = confirmAction; setConfirmAction(null); if (action) { try { await action.run(); } catch (error: any) { toast({ title: "Não foi possível excluir", description: error.message, variant: "destructive" }); } } }} className="rounded-full px-5">{confirmAction?.actionLabel}</Button></div></DialogContent></Dialog>
     </main>

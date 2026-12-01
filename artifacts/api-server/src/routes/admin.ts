@@ -166,12 +166,26 @@ router.get("/admin/dashboard", requireAdmin, requirePermission("dashboard.view")
 
 router.get("/admin/users", requireAdmin, requirePermission("clients.view"), async (_req, res) => {
   try {
-    const users = await getDb().prepare(
+    const rows = await getDb().prepare(
       `SELECT u.id, u.email, u.name, COALESCE(u.subscription_tier, 'free') as subscription_tier,
               COALESCE(u.subscription_status, 'free') as subscription_status, COALESCE(u.account_status, 'active') as account_status,
-              u.subscription_expires_at, u.created_at, (SELECT COUNT(*) FROM payments p WHERE p.user_id = u.id AND p.status = 'approved') as approved_payments
-       FROM users u WHERE COALESCE(u.role, 'user') != 'admin' ORDER BY u.id DESC`
-    ).all();
+              u.subscription_expires_at, u.created_at, (SELECT COUNT(*) FROM payments p WHERE p.user_id = u.id AND p.status = 'approved') as approved_payments,
+              a.role_name as admin_role, a.active as admin_active, a.is_owner as admin_is_owner
+       FROM users u LEFT JOIN admin_accounts a ON LOWER(a.email) = LOWER(u.email)
+       WHERE COALESCE(u.role, 'user') != 'admin' ORDER BY u.id DESC`
+    ).all() as any[];
+    const pendingInvites = (await getDb().prepare("SELECT email, expires_at FROM admin_invitations WHERE accepted_at IS NULL").all() as any[])
+      .filter((item) => parseDatabaseDate(item.expires_at).getTime() > Date.now())
+      .map((item) => normalizeEmail(item.email));
+    const invitedEmails = new Set(pendingInvites);
+    const users = rows.map((row) => ({
+      ...row,
+      approved_payments: Number(row.approved_payments || 0),
+      admin_role: row.admin_role || null,
+      admin_active: row.admin_role ? Boolean(row.admin_active) : null,
+      admin_is_owner: Boolean(row.admin_is_owner),
+      admin_invite_pending: !row.admin_role && invitedEmails.has(normalizeEmail(row.email)),
+    }));
     res.json({ users });
   } catch (err: any) { res.status(500).json({ error: "Erro ao buscar clientes: " + err.message }); }
 });
@@ -314,31 +328,69 @@ router.get("/admin/accounts", requireAdmin, requirePermission("access.manage"), 
 router.get("/admin/roles", requireAdmin, requirePermission("access.manage"), (_req, res) => {
   res.json({ roles: Object.entries(ADMIN_ROLES).map(([key, role]) => ({ key, ...role })) });
 });
-router.post("/admin/accounts", requireAdmin, requirePermission("access.manage"), async (req: any, res) => {
-  const email = normalizeEmail(req.body?.email);
-  const roleKey = String(req.body?.roleKey || "");
+type AdminInvitationResult =
+  | { ok: true; emailSent: boolean; inviteUrl?: string; invitation: { id: number; email: string; roleKey: string; roleName: string; permissions: AdminPermission[]; expiresAt: string } }
+  | { ok: false; status: number; error: string };
+
+// Shared by "Convidar administrador" (typed e-mail) and "Tornar administrador" (existing client).
+// If the e-mail can't be delivered the invitation is kept and its one-time link is returned to the
+// inviting admin (only access.manage holders reach this), so admin access never depends on Resend.
+async function createAdminInvitation(req: any, rawEmail: unknown, roleKey: string, source: "manual" | "client", targetName?: string): Promise<AdminInvitationResult> {
+  const email = normalizeEmail(rawEmail);
   const role = ADMIN_ROLES[roleKey];
-  if (!email.includes("@") || !role) return void res.status(400).json({ error: "Informe um e-mail e selecione um papel válido." });
+  if (!email.includes("@") || !role) return { ok: false, status: 400, error: "Informe um e-mail e selecione um papel válido." };
+  const db = getDb();
+  if (await db.prepare("SELECT id FROM admin_accounts WHERE email = ?").get(email)) return { ok: false, status: 409, error: "Este e-mail já possui acesso administrativo." };
+  await db.prepare("DELETE FROM admin_invitations WHERE email = ? AND accepted_at IS NULL").run(email);
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  const result = await db.prepare(
+    "INSERT INTO admin_invitations (email, token_hash, role_key, role_name, permissions, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).run(email, invitationHash(rawToken), roleKey, role.name, JSON.stringify(role.permissions), req.adminId, expiresAt);
+  const inviteUrl = `${appBaseUrl(req)}/admin/accept-invite?token=${rawToken}`;
+  let emailSent = true;
   try {
-    const db = getDb();
-    if (await db.prepare("SELECT id FROM admin_accounts WHERE email = ?").get(email)) return void res.status(409).json({ error: "Este e-mail já possui acesso." });
-    await db.prepare("DELETE FROM admin_invitations WHERE email = ? AND accepted_at IS NULL").run(email);
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
-    const result = await db.prepare(
-      "INSERT INTO admin_invitations (email, token_hash, role_key, role_name, permissions, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).run(email, invitationHash(rawToken), roleKey, role.name, JSON.stringify(role.permissions), req.adminId, expiresAt);
-    const inviteUrl = `${appBaseUrl(req)}/admin/accept-invite?token=${rawToken}`;
-    try {
-      await sendAdminInvitation(email, role.name, inviteUrl);
-    } catch (emailError: any) {
-      await db.prepare("DELETE FROM admin_invitations WHERE id = ?").run(result.lastInsertRowid);
-      logger.error({ err: emailError.message }, "Unable to send admin invitation");
-      return void res.status(503).json({ error: "O convite não foi criado porque o e-mail não pôde ser enviado. Verifique o Resend no ambiente de produção." });
-    }
-    await audit(req.adminId, "admin.access.invited", "admin_invitation", result.lastInsertRowid, { permissions: role.permissions, roleName: role.name, targetEmail: email });
-    res.status(201).json({ invitation: { id: Number(result.lastInsertRowid), email, roleKey, roleName: role.name, permissions: role.permissions, expiresAt } });
-  } catch (err: any) { res.status(500).json({ error: "Erro ao enviar o convite administrativo." }); }
+    await sendAdminInvitation(email, role.name, inviteUrl);
+  } catch (emailError: any) {
+    emailSent = false;
+    logger.warn({ err: emailError.message }, "Admin invitation e-mail not delivered; returning the link to the inviting admin");
+  }
+  await audit(req.adminId, "admin.access.invited", "admin_invitation", result.lastInsertRowid, { permissions: role.permissions, roleName: role.name, targetEmail: email, targetName, source, emailSent });
+  return {
+    ok: true,
+    emailSent,
+    inviteUrl: emailSent ? undefined : inviteUrl,
+    invitation: { id: Number(result.lastInsertRowid), email, roleKey, roleName: role.name, permissions: role.permissions, expiresAt },
+  };
+}
+
+router.post("/admin/accounts", requireAdmin, requirePermission("access.manage"), async (req: any, res) => {
+  try {
+    const result = await createAdminInvitation(req, req.body?.email, String(req.body?.roleKey || ""), "manual");
+    if (!result.ok) return void res.status(result.status).json({ error: result.error });
+    const { ok: _ok, ...payload } = result;
+    res.status(201).json(payload);
+  } catch (err: any) {
+    logger.error({ err: err.message }, "Unable to create admin invitation");
+    res.status(500).json({ error: "Erro ao criar o convite administrativo." });
+  }
+});
+
+router.post("/admin/users/:id/promote", requireAdmin, requirePermission("access.manage"), async (req: any, res) => {
+  try {
+    const user = await getDb().prepare(
+      "SELECT id, name, email, COALESCE(account_status, 'active') as account_status FROM users WHERE id = ? AND COALESCE(role, 'user') != 'admin'"
+    ).get(req.params.id) as any;
+    if (!user) return void res.status(404).json({ error: "Cliente não encontrado." });
+    if (user.account_status !== "active") return void res.status(400).json({ error: "Reative o acesso deste cliente antes de torná-lo administrador." });
+    const result = await createAdminInvitation(req, user.email, String(req.body?.roleKey || ""), "client", user.name);
+    if (!result.ok) return void res.status(result.status).json({ error: result.error });
+    const { ok: _ok, ...payload } = result;
+    res.status(201).json(payload);
+  } catch (err: any) {
+    logger.error({ err: err.message }, "Unable to promote client to admin");
+    res.status(500).json({ error: "Não foi possível tornar este cliente administrador." });
+  }
 });
 
 router.get("/admin/invitations/:token", async (req, res) => {
