@@ -56,7 +56,7 @@ export default function Login() {
   const [loginPending, setLoginPending] = useState(false);
   const [otpPending, setOtpPending] = useState(false);
   const [otpCode, setOtpCode] = useState("");
-  const [otpChallenge, setOtpChallenge] = useState<{ token: string; email: string } | null>(null);
+  const [otpChallenge, setOtpChallenge] = useState<{ token: string; email: string; devCode?: string } | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const [accessMessage, setAccessMessage] = useState(() => sessionStorage.getItem("account_access_error") || "");
 
@@ -107,8 +107,8 @@ export default function Login() {
       const data = await result.json();
       if (!result.ok) throw new Error(data.error || "Não foi possível entrar com Google");
       if (data.requiresOtp) {
-        setOtpChallenge({ token: data.challengeToken, email: data.maskedEmail });
-        setOtpCode("");
+        setOtpChallenge({ token: data.challengeToken, email: data.maskedEmail, devCode: data.devCode });
+        setOtpCode(data.devCode || "");
         setResendIn(Number(data.resendAfterSeconds || 45));
         return;
       }
@@ -167,8 +167,8 @@ export default function Login() {
         throw new Error(result.error || "Confira seu e-mail e sua senha.");
       }
       if (result.requiresOtp) {
-        setOtpChallenge({ token: result.challengeToken, email: result.maskedEmail });
-        setOtpCode("");
+        setOtpChallenge({ token: result.challengeToken, email: result.maskedEmail, devCode: result.devCode });
+        setOtpCode(result.devCode || "");
         setResendIn(Number(result.resendAfterSeconds || 45));
         return;
       }
@@ -202,7 +202,8 @@ export default function Login() {
       const response = await fetch("/api/auth/resend-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challengeToken: otpChallenge.token }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Não foi possível reenviar.");
-      setOtpCode("");
+      setOtpCode(result.devCode || "");
+      setOtpChallenge((current) => (current ? { ...current, devCode: result.devCode } : current));
       setResendIn(Number(result.resendAfterSeconds || 45));
       toast({ title: "Novo código enviado" });
     } catch (error: any) { toast({ title: "Falha ao reenviar", description: error.message, variant: "destructive" }); }
@@ -218,6 +219,11 @@ export default function Login() {
       <Dialog open={Boolean(accessMessage)} onOpenChange={(open) => { if (!open) setAccessMessage(""); }}><DialogContent className="max-w-sm rounded-3xl border-slate-200 bg-white p-7 text-slate-950"><DialogTitle className="text-2xl">Acesso indisponível</DialogTitle><DialogDescription className="mt-3 leading-6 text-slate-500">{accessMessage}</DialogDescription><Button onClick={() => setAccessMessage("")} className="mt-5 h-11 w-full rounded-full">Entendi</Button></DialogContent></Dialog>
       {otpChallenge ? <form onSubmit={verifyOtp} className="space-y-5">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 text-primary"><MailCheck className="h-5 w-5" /></div>
+        {otpChallenge.devCode ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-medium text-amber-700">
+            Ambiente local sem provedor de e-mail configurado — código preenchido automaticamente: <span className="font-mono font-bold">{otpChallenge.devCode}</span>
+          </p>
+        ) : null}
         <div><label htmlFor="login-otp" className="text-xs font-semibold text-slate-600">Código de verificação</label><Input id="login-otp" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} placeholder="000000" className="mt-2 h-14 rounded-xl border-slate-200 bg-white text-center font-mono text-2xl font-semibold tracking-[0.22em] text-slate-900 shadow-sm focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/20" /></div>
         <Button type="submit" disabled={otpPending || otpCode.length !== 6} className="h-12 w-full rounded-xl bg-primary font-semibold text-primary-foreground shadow-[0_0_20px_rgba(59,130,246,0.25)]">{otpPending ? "Verificando..." : "Confirmar e entrar"}</Button>
         <div className="flex items-center justify-between text-xs"><button type="button" onClick={() => { setOtpChallenge(null); setOtpCode(""); }} className="inline-flex items-center gap-1.5 font-semibold text-slate-500 hover:text-slate-800"><ArrowLeft className="h-3.5 w-3.5"/>Voltar</button><button type="button" disabled={otpPending || resendIn > 0} onClick={resendOtp} className="font-semibold text-primary disabled:text-slate-400">{resendIn > 0 ? `Reenviar em ${resendIn}s` : "Reenviar código"}</button></div>
@@ -302,10 +308,7 @@ export default function Login() {
       </Form>
 
       <p className="mt-8 text-center text-sm text-slate-500">
-        Ainda não tem uma conta?{" "}
-        <Link href="/signup" className="font-semibold text-primary hover:text-primary/80 transition-colors">
-          Criar conta
-        </Link>
+        Novos cadastros estão fechados no momento.
       </p>
       </>}
     </AuthShell>

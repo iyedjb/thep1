@@ -5,7 +5,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
-import Signup from "@/pages/signup";
 import Dashboard from "@/pages/dashboard";
 import Campaigns from "@/pages/campaigns";
 import Keywords from "@/pages/keywords";
@@ -68,7 +67,8 @@ function Router() {
   return (
     <Switch>
       <Route path="/login" component={Login} />
-      <Route path="/signup" component={Signup} />
+      {/* New sign-ups are closed (see SIGNUPS_ENABLED in api-server auth.ts). */}
+      <Route path="/signup">{() => <Redirect to="/login" />}</Route>
       <Route path="/" component={LandingPage} />
       <Route path="/checkout" component={CheckoutPage} />
       <Route path="/admin/login" component={AdminLoginPage} />

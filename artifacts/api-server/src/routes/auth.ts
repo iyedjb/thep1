@@ -46,9 +46,18 @@ function maskedEmail(email: string) {
   return `${name.slice(0, 2)}${"•".repeat(Math.max(2, Math.min(6, name.length - 2)))}@${domain}`;
 }
 
-async function sendLoginCode(email: string, name: string, code: string) {
+// Returns whether the code was actually emailed. It returns false (and callers echo the code
+// back to the client) ONLY when OTP_DEV_FALLBACK=true is set explicitly — a local-testing
+// opt-in. NODE_ENV can't gate this: server/index.ts starts the API with NODE_ENV=development
+// even inside the production container, so without the explicit flag a missing Resend key
+// must fail closed instead of leaking the second factor in the login response.
+async function sendLoginCode(email: string, name: string, code: string): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
+  if (!apiKey) {
+    if (process.env.OTP_DEV_FALLBACK !== "true") throw new Error("RESEND_API_KEY is not configured");
+    logger.warn({ email }, "RESEND_API_KEY not set and OTP_DEV_FALLBACK=true — returning login code to the client");
+    return false;
+  }
   const safeName = escapeEmailHtml(name || "Olá");
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -63,6 +72,7 @@ async function sendLoginCode(email: string, name: string, code: string) {
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error(`Resend returned HTTP ${response.status}`);
+  return true;
 }
 
 function authResult(user: any) {
@@ -146,7 +156,17 @@ export function optionalAuth(req: any, res: any, next: any) {
   next();
 }
 
+// New sign-ups are closed by default. Existing users keep logging in (e-mail or Google) and admins
+// can still create accounts from the admin panel. Set SIGNUPS_ENABLED=true to reopen them.
+function signupsEnabled() {
+  return process.env.SIGNUPS_ENABLED === "true";
+}
+
 router.post("/auth/register", async (req, res) => {
+  if (!signupsEnabled()) {
+    res.status(403).json({ error: "Novos cadastros estão fechados no momento. Se você já tem conta, faça login." });
+    return;
+  }
   const { name, email, password } = req.body;
   if (!name || !email || !password) {
     res.status(400).json({ error: "Nome, e-mail e senha são obrigatórios" });
@@ -240,15 +260,16 @@ router.post("/auth/login", async (req, res) => {
     await db.prepare(
       "INSERT INTO login_otp_challenges (token, user_id, code_hash, attempts_remaining, expires_at) VALUES (?, ?, ?, ?, ?)"
     ).run(challengeToken, user.id, otpHash(challengeToken, code), OTP_MAX_ATTEMPTS, expiresAt);
+    let emailSent = true;
     try {
-      await sendLoginCode(user.email, user.name, code);
+      emailSent = await sendLoginCode(user.email, user.name, code);
     } catch (emailError: any) {
       await db.prepare("DELETE FROM login_otp_challenges WHERE token = ?").run(challengeToken);
       logger.error({ err: emailError.message }, "Unable to send login verification code");
       res.status(503).json({ error: "Não foi possível enviar o código de verificação agora." });
       return;
     }
-    res.json({ requiresOtp: true, challengeToken, maskedEmail: maskedEmail(user.email), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS });
+    res.json({ requiresOtp: true, challengeToken, maskedEmail: maskedEmail(user.email), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS, devCode: emailSent ? undefined : code });
   } catch (err: any) {
     res.status(500).json({ error: "Erro ao realizar login: " + err.message });
   }
@@ -309,11 +330,11 @@ router.post("/auth/resend-otp", async (req, res) => {
       return;
     }
     const code = createOtp();
-    await sendLoginCode(challenge.email, challenge.name, code);
+    const emailSent = await sendLoginCode(challenge.email, challenge.name, code);
     await db.prepare(
       "UPDATE login_otp_challenges SET code_hash = ?, attempts_remaining = ?, expires_at = ?, last_sent_at = CURRENT_TIMESTAMP WHERE token = ?"
     ).run(otpHash(challengeToken, code), OTP_MAX_ATTEMPTS, new Date(Date.now() + OTP_TTL_MS).toISOString(), challengeToken);
-    res.json({ ok: true, expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS });
+    res.json({ ok: true, expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS, devCode: emailSent ? undefined : code });
   } catch (error: any) {
     logger.error({ err: error.message }, "Unable to resend login code");
     res.status(503).json({ error: "Não foi possível reenviar o código agora." });
@@ -369,6 +390,11 @@ router.post("/auth/google", async (req, res) => {
     // Find or create user
     let user = await db.prepare("SELECT * FROM users WHERE email = ?").get(payload.email) as any;
     
+    if (!user && !signupsEnabled()) {
+      res.status(403).json({ error: "Não encontramos uma conta com este e-mail do Google. Novos cadastros estão fechados no momento." });
+      return;
+    }
+
     if (!user) {
       // Create new user with a random password hash (they'll use Google to login)
       const randomHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -403,15 +429,16 @@ router.post("/auth/google", async (req, res) => {
     await db.prepare(
       "INSERT INTO login_otp_challenges (token, user_id, code_hash, attempts_remaining, expires_at) VALUES (?, ?, ?, ?, ?)"
     ).run(challengeToken, user.id, otpHash(challengeToken, code), OTP_MAX_ATTEMPTS, new Date(Date.now() + OTP_TTL_MS).toISOString());
+    let emailSent = true;
     try {
-      await sendLoginCode(user.email, user.name, code);
+      emailSent = await sendLoginCode(user.email, user.name, code);
     } catch (emailError: any) {
       await db.prepare("DELETE FROM login_otp_challenges WHERE token = ?").run(challengeToken);
       logger.error({ err: emailError.message }, "Unable to send Google login verification code");
       res.status(503).json({ error: "Não foi possível enviar o código de verificação agora." });
       return;
     }
-    res.json({ requiresOtp: true, challengeToken, maskedEmail: maskedEmail(user.email), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS });
+    res.json({ requiresOtp: true, challengeToken, maskedEmail: maskedEmail(user.email), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_SECONDS, devCode: emailSent ? undefined : code });
   } catch (error: any) {
     logger.error({ error: error.message }, "Google OAuth verification failed");
     res.status(500).json({ error: "Failed to verify Google token" });

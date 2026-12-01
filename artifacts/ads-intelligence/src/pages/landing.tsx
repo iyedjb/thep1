@@ -17,11 +17,6 @@ export default function LandingPage() {
               Entrar
             </Button>
           </Link>
-          <Link href="/signup">
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-xl px-4 py-2">
-              Criar Conta
-            </Button>
-          </Link>
         </div>
       </header>
 
@@ -41,13 +36,8 @@ export default function LandingPage() {
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 mb-20 w-full sm:w-auto">
-          <Link href="/signup">
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-base rounded-xl px-8 py-6 shadow-lg shadow-blue-500/10">
-              Começar Grátis
-            </Button>
-          </Link>
           <Link href="/login">
-            <Button variant="outline" className="border-slate-800 hover:bg-slate-900 text-slate-300 font-semibold text-base rounded-xl px-8 py-6">
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-base rounded-xl px-8 py-6 shadow-lg shadow-blue-500/10">
               Fazer Login
             </Button>
           </Link>
