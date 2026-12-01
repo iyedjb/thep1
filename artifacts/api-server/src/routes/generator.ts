@@ -97,7 +97,7 @@ Cookie consent presell: create one self-contained index.html for Google Ads brid
 `;
 
 const UPSELL_SKILL = `
-Upsell/order form: create one self-contained index.html for affiliate networks such as Dr.Cash/Kiwi. Use a premium order-form layout with product copy, benefits, product image if available, localized GDPR checkbox, cookie banner, privacy/terms/contact modals, countdown to midnight, tracking tags, and Dr.Cash SDK only when token and stream code are provided. All forms must use class orderForm, name and phone fields, and localized consent text.
+Upsell/order form: create one self-contained index.html for affiliate networks such as Dr.Cash/Kiwi. Use a premium order-form layout with product copy, benefits, product image if available, localized GDPR checkbox, cookie banner, privacy/terms/contact modals, tracking tags, and Dr.Cash SDK only when token and stream code are provided. Never add a countdown timer, fake stock counter, or other artificial urgency/scarcity element — Google Ads and Meta Ads policy prohibit deadlines and stock levels that aren't real. All forms must use class orderForm, name and phone fields, and localized consent text.
 `;
 
 async function captureScreenshots(url: string, cookieString: string): Promise<{ desktop: string; mobile: string }> {
@@ -1448,9 +1448,9 @@ function getThankYouModalCode(
       step3Title: "Recebimento e pagamento na entrega",
       step3Desc: "Pague apenas quando o pacote chegar na sua porta.",
       badge1: "Entrega segura",
-      badge2: "Produto certificado",
-      badge3: "+2.500 avaliações",
-      badge4: "100% natural",
+      badge2: "Pagamento na entrega",
+      badge3: "Suporte dedicado",
+      badge4: "Frete rastreável",
       footerText: `Se você não puder atender a ligação, tentaremos de novo. Dúvidas? Escreva para: ${finalSupportEmail}`,
       closeBtn: "Voltar para o site"
     },
@@ -1469,9 +1469,9 @@ function getThankYouModalCode(
       step3Title: "Recepción y pago contra entrega",
       step3Desc: "Pagas solo cuando el paquete llegue a tu puerta.",
       badge1: "Entrega segura",
-      badge2: "Producto certificado",
-      badge3: "+2.500 opiniones",
-      badge4: "100% orgánico",
+      badge2: "Pago contra entrega",
+      badge3: "Soporte dedicado",
+      badge4: "Envío rastreable",
       footerText: `Si no puedes atender la llamada, te llamaremos de nuevo. ¿Preguntas? Escríbenos: ${finalSupportEmail}`,
       closeBtn: "Volver al sitio"
     },
@@ -1490,9 +1490,9 @@ function getThankYouModalCode(
       step3Title: "Cash on delivery",
       step3Desc: "Pay only when the package arrives at your door.",
       badge1: "Secure delivery",
-      badge2: "Certified product",
-      badge3: "+2,500 reviews",
-      badge4: "100% natural",
+      badge2: "Cash on delivery",
+      badge3: "Dedicated support",
+      badge4: "Trackable shipping",
       footerText: `If you cannot answer the call, we will call you again. Questions? Contact us: ${finalSupportEmail}`,
       closeBtn: "Back to website"
     },
@@ -1511,9 +1511,9 @@ function getThankYouModalCode(
       step3Title: "รับสินค้าและชำระเงินปลายทาง",
       step3Desc: "ชำระเงินเมื่อพัสดุส่งถึงหน้าบ้านคุณเท่านั้น",
       badge1: "จัดส่งปลอดภัย",
-      badge2: "สินค้าผ่านการรับรอง",
-      badge3: "+2,500 รีวิว",
-      badge4: "ธรรมชาติ 100%",
+      badge2: "เก็บเงินปลายทาง",
+      badge3: "บริการสนับสนุนลูกค้า",
+      badge4: "จัดส่งแบบติดตามได้",
       footerText: `หากคุณไม่สามารถรับสายได้ เราจะติดต่อกลับอีกครั้ง มีคำถาม? ติดต่อเรา: ${finalSupportEmail}`,
       closeBtn: "กลับสู่เว็บไซต์"
     }
@@ -1833,9 +1833,9 @@ function generateThankYouHtml(options: {
       step3Title: "Recebimento e pagamento na entrega",
       step3Desc: "Pague apenas quando o pacote chegar na sua porta. Entrega segura em sua residência.",
       badge1: "Entrega segura",
-      badge2: "Produto certificado",
-      badge3: "+2.500 avaliações",
-      badge4: "100% natural",
+      badge2: "Pagamento na entrega",
+      badge3: "Suporte dedicado",
+      badge4: "Frete rastreável",
       footerText: `Se você não puder atender a ligação, tentaremos de novo. Dúvidas? Escreva para: ${finalSupportEmail}`
     },
     "es": {
@@ -1854,9 +1854,9 @@ function generateThankYouHtml(options: {
       step3Title: "Recepción y pago contra entrega",
       step3Desc: "Pagas solo cuando el paquete llegue a tu puerta. Entrega segura a domicilio.",
       badge1: "Entrega segura",
-      badge2: "Producto certificado",
-      badge3: "+2.500 opiniones",
-      badge4: "100% orgánico",
+      badge2: "Pago contra entrega",
+      badge3: "Soporte dedicado",
+      badge4: "Envío rastreable",
       footerText: `Si no puedes atender la llamada, te llamaremos de nuevo. ¿Preguntas? Escríbenos: ${finalSupportEmail}`
     },
     "en": {
@@ -1875,9 +1875,9 @@ function generateThankYouHtml(options: {
       step3Title: "Cash on delivery",
       step3Desc: "Pay only when the package arrives at your door. Secure home delivery.",
       badge1: "Secure delivery",
-      badge2: "Certified product",
-      badge3: "+2,500 reviews",
-      badge4: "100% natural",
+      badge2: "Cash on delivery",
+      badge3: "Dedicated support",
+      badge4: "Trackable shipping",
       footerText: `If you cannot answer the call, we will call you again. Questions? Contact us: ${finalSupportEmail}`
     }
   };
@@ -2339,6 +2339,25 @@ async function injectAffiliateIntoHtml(
   lemonWebmasterToken?: string,
   cookies?: string
 ): Promise<string> {
+  const hasDrCash = !!(apiToken && streamCode);
+
+  // Step 0: Strip the Dr.Cash SDK bundle (and its dangling inline calls) BEFORE asset inlining,
+  // while it's still a plain <script src="..."> tag we can match by URL. Doing this after
+  // inlining is unreliable: inlinePageAssets may have already fetched and embedded the SDK's
+  // real content inline (no more `src` attribute to match), letting the original site's SDK run
+  // in full alongside ours — wrong lead attribution, and observed to crash on a null element the
+  // vendor's own script expects, which is what left pages blank rather than any AI fallback.
+  if (hasDrCash) {
+    rawHtml = rawHtml.replace(/<head([^>]*)>/i, `<head$1>\n  <script>window.drwatch=window.drwatch||{watch:function(){}};window.drlead=window.drlead||{init:function(){}};</script>`);
+    rawHtml = rawHtml.replace(/<script[^>]*>\s*drwatch\.watch\(\{[\s\S]*?\}\s*\)\s*;?\s*<\/script>/gi, "");
+    // Only the SDK bundle itself (always served from a /dist/ path on these domains) — not every
+    // script on the domain, which also hosts each page's own layout script (e.g.
+    // .../pages/{id}/js/main.js or .../js/index.js) that reveals the page. Many of these
+    // templates ship with `body { display: none }` until that script runs.
+    rawHtml = rawHtml.replace(/<script[^>]*src=["']?[^"']*(?:statthroat\.tech|infothroat\.com)\/dist\/[^"']*["']?[^>]*><\/script>/gi, "");
+    rawHtml = rawHtml.replace(/<script[^>]*>[\s\S]*?drlead\.init[\s\S]*?<\/script>/gi, "");
+  }
+
   // Step 1: Download and inline CSS/images/JS (with session cookies, since several source sites
   // gate their static assets behind the cookie set on first page load — see downloadAsBase64's
   // comment). Falls back to absolute URLs per-asset on fetch failure, so a single blocked image
@@ -2389,7 +2408,6 @@ async function injectAffiliateIntoHtml(
     (match, attrs, quote) => `<a${attrs}href=${quote}${affiliateUrl}${quote}`
   );
 
-  const hasDrCash = !!(apiToken && streamCode);
   const hasLemonAd = !hasDrCash && !!(lemonOfferId && lemonWebmasterToken);
 
   // Step 3: Replace all <form action="..."> with affiliate URL
@@ -2418,14 +2436,6 @@ async function injectAffiliateIntoHtml(
   // Step 5: Inject tracking tags into <head>
   if (trackingTags && trackingTags.trim()) {
     html = html.replace(/<head([^>]*)>/i, `<head$1>\n  ${trackingTags}`);
-  }
-
-  // Step 5.5: Clean up pre-existing Dr.Cash SDK scripts and calls if using Dr.Cash
-  if (hasDrCash) {
-    // Remove static.statthroat.tech and snippet.infothroat.com scripts
-    html = html.replace(/<script[^>]*src=["']?[^"']*(?:statthroat\.tech|infothroat\.com)[^"']*["']?[^>]*><\/script>/gi, "");
-    // Remove inline scripts initializing drlead
-    html = html.replace(/<script[^>]*>[\s\S]*?drlead\.init[\s\S]*?<\/script>/gi, "");
   }
 
   // Step 6: Inject universal affiliate click interceptor + form submit interceptor / Dr.Cash SDK
@@ -4138,7 +4148,11 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     { regex: /\b(?:remove(?:r)?|elimina(?:r)?|combate(?:r)?|trata(?:r)?|previne|alivia(?:r)?)\s+(?:e\s+previne\s+)?(?:deposição|deposicao)\s+de\s+sal(?![a-zA-Z0-9á-úÁ-ÚãõÃÕçÇ])/gi, replacement: "auxilia no conforto articular" },
     { regex: /\b(?:reconstrói|reconstroi|regenera|recupera|restaura|restaurar)\s+(?:o|a|os|as)?\s*(?:exausto\s+)?(?:tecido cartilaginoso|cartilagem)(?![a-zA-Z0-9á-úÁ-ÚãõÃÕçÇ])/gi, replacement: "auxilia na manutenção articular" },
     { regex: /\b(?:restaura|restaurar)\s+(?:o|a|os|as)?\s*mobilidade(?:\s*(?:de|das|dos)?\s*articulações)?(?![a-zA-Z0-9á-úÁ-ÚãõÃÕçÇ])/gi, replacement: "auxilia na movimentação das articulações" },
-    
+    { regex: /\b(?:melhora(?:r)?|aumenta(?:r)?|estimula(?:r)?)\s+a\s+circulaç[ãa]o(?:\s+(?:sangu[íi]nea|na\s+(?:zona|área)\s+afetada))?\b/gi, replacement: "favorece a sensação de bem-estar na região" },
+    { regex: /\bal[íi]vio\s+r[áa]pido\s+d[ao]\s+(?:incomodidade|desconforto)(?:\s+articular)?\b/gi, replacement: "alívio do desconforto articular" },
+    { regex: /\bpagamento\s+100%\s*seguro\b/gi, replacement: "pagamento seguro" },
+    { regex: /\bsem\s+complicaç(?:ões|ão)\b/gi, replacement: "de forma prática" },
+
     // --- POLISH VARICOSE & VASCULAR & FEAR-MONGERING PATTERNS (HTML-TAG TOLERANT) ---
     { regex: /ŻYLAKI(?:\s*<[^>]+>)*\s*(?:ZABIJAJĄ|SĄ\s+ŚMIERTELNIE|SĄ\s+NIEBEZPIECZNE|ZABIJAJA|SA\s+SMIERTELNIE|SA\s+NIEBEZPIECZNE)(?:\s*<[^>]+>)*\s*(?:PIĘKNO|SMIERTELNIE|PIEKNO|I\s+ZDROWIE)?(?:\s*<[^>]+>)*\s*(?:TWOICH\s+NÓG)?/gi, replacement: "Zadbaj o conforto e beleza das suas pernas" },
     { regex: /śmiertelnie(?:\s*<[^>]+>)*\s*niebiezpiecznie!?/gi, replacement: "Cuidado diário para as pernas" },
@@ -4180,21 +4194,31 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     { regex: /\b(gwarantowany\s+wynik|gwarancja\s+satysfakcji|zerowe\s+ryzyko|gwarantowane\s+rezultaty)(?![a-zA-Z0-9ąęćłńóśźżĄĘĆŁŃÓŚŹŻ])/gi, replacement: "Dla najlepszych rezultatów stosuj regularnie" },
 
     // --- SPANISH PATTERNS ---
-    { regex: /\b(cura(?:r)?|controla(?:r)?|reduz(?:ir)?|regula(?:r)?|estabiliza(?:r)?|normaliza(?:r)?)\s+(?:el|la|los|las\s+)?(?:presión|presion|hipertensión|hipertension|presión arterial|presion arterial)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya la salud cardiovascular" },
-    { regex: /\b(previene|evita|elimina|cura(?:r)?|revierte(?:r)?)\s+(?:el|la|los|las\s+)?(?:infarto|infartos|derrame|derrames|avc|cardiopatía|cardiopatias)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda a mantener la salud del corazón" },
-    { regex: /\b(cura(?:r)?|revierte(?:r)?|controla(?:r)?|reduz(?:ir)?|regula(?:r)?|estabiliza(?:r)?|normaliza(?:r)?)\s+(?:el|la|los|las\s+)?(?:diabetes|glucosa|glucemia|azúcar en la sangre|azucar en la sangre)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya el equilibrio metabólico saludable" },
-    { regex: /\b(elimina|matar|mata|expulsa|limpa|combate)\s+(?:el|la|los|las\s+)?(?:parasitos|parásitos|lombrices|vermes|toxinas|bacterias|hongos)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda al equilibrio de la flora intestinal" },
-    { regex: /\b(cura(?:r)?|elimina(?:r)?|alivia(?:r)?|acaba(?:r)? con)\s+(?:el|la|los|las\s+)?(?:artritis|artrosis|dolor de articulaciones|dolor articular|reumatismo)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "promove el bienestar y la movilidad articular" },
-    { regex: /\b(elimina|alivia|reduce)\s+(?:el|la|los|las\s+)?(?:inflamación|inflamacion|hinchazón|hinchazon|enrojecimiento)(?:\s*(?:,\s*|y\s+|o\s+)(?:inflamación|inflamacion|hinchazón|hinchazon|enrojecimiento))*/gi, replacement: "ayuda al alivio y confort" },
-    { regex: /\b(elimina|combate|previene)\s+(?:el|la|los|las\s+)?(?:depósito de sal|depósitos de sal|depositos de sal)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya el confort articular" },
-    { regex: /\b(reconstruye|regenera|recupera|restaura|restaurar)\s+(?:el|la|los|las\s+)?(?:tejido cartilaginoso|cartílago|articulaciones)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda al mantenimiento articular" },
-    { regex: /\b(restaura|restaurar)\s+(?:el|la|los|las\s+)?(?:movilidad)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya la movilidad de las articulaciones" },
+    { regex: /\b(cura(?:r)?|controla(?:r)?|reduz(?:ir)?|regula(?:r)?|estabiliza(?:r)?|normaliza(?:r)?)\s+(?:el|la|los|las)?\s*(?:presión|presion|hipertensión|hipertension|presión arterial|presion arterial)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya la salud cardiovascular" },
+    { regex: /\b(previene|evita|elimina|cura(?:r)?|revierte(?:r)?)\s+(?:el|la|los|las)?\s*(?:infarto|infartos|derrame|derrames|avc|cardiopatía|cardiopatias)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda a mantener la salud del corazón" },
+    { regex: /\b(cura(?:r)?|revierte(?:r)?|controla(?:r)?|reduz(?:ir)?|regula(?:r)?|estabiliza(?:r)?|normaliza(?:r)?)\s+(?:el|la|los|las)?\s*(?:diabetes|glucosa|glucemia|azúcar en la sangre|azucar en la sangre)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya el equilibrio metabólico saludable" },
+    { regex: /\b(elimina|matar|mata|expulsa|limpa|combate)\s+(?:el|la|los|las)?\s*(?:parasitos|parásitos|lombrices|vermes|toxinas|bacterias|hongos)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda al equilibrio de la flora intestinal" },
+    { regex: /\b(cura(?:r)?|elimina(?:r)?|alivia(?:r)?|acaba(?:r)? con)\s+(?:el|la|los|las)?\s*(?:artritis|artrosis|dolor de articulaciones|dolor articular|reumatismo)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "promove el bienestar y la movilidad articular" },
+    { regex: /\b(elimina|alivia|reduce)\s+(?:el|la|los|las)?\s*(?:inflamación|inflamacion|hinchazón|hinchazon|enrojecimiento)(?:\s*(?:,\s*|y\s+|o\s+)(?:inflamación|inflamacion|hinchazón|hinchazon|enrojecimiento))*/gi, replacement: "ayuda al alivio y confort" },
+    { regex: /\b(elimina|combate|previene)\s+(?:el|la|los|las)?\s*(?:depósito de sal|depósitos de sal|depositos de sal)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya el confort articular" },
+    { regex: /\b(reconstruye|regenera|recupera|restaura|restaurar)\s+(?:el|la|los|las)?\s*(?:tejido cartilaginoso|cartílago|articulaciones)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "ayuda al mantenimiento articular" },
+    { regex: /\b(restaura|restaurar)\s+(?:el|la|los|las)?\s*(?:movilidad)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "apoya la movilidad de las articulaciones" },
+    { regex: /\b(?:mejora(?:r)?|aumenta(?:r)?|estimula(?:r)?)\s+la\s+circulaci[oó]n(?:\s+(?:sangu[ií]nea|en\s+la\s+zona\s+afectada))?\b/gi, replacement: "favorece la sensación de bienestar en la zona" },
+    { regex: /\balivio\s+r[aá]pido\s+de\s+la\s+incomodidad(?:\s+articular)?\b/gi, replacement: "alivio de la incomodidad articular" },
+    { regex: /\bpago\s+100%\s*seguro\b/gi, replacement: "pago seguro" },
+    { regex: /\bsin\s+complicaciones\b/gi, replacement: "de forma práctica" },
     { regex: /(?:dentro de|en|después de|despues de|después de solo)\s+\d+(?:\s*-\s*\d+)?\s*(?:días|dia|semanas|dias)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "con el uso regular" },
     { regex: /\b(?:solo|quedan|últimas|ultimas)\s+\d+\s*(?:unidades|frascos|kits|cupos)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "Aproveche la oferta de lanzamiento" },
     { regex: /(?:el precio sube|la oferta expira)\s+(?:mañana|hoy|pronto|en breve)/gi, replacement: "Aproveche la condición especial de lanzamiento" },
+    { regex: /\bapres[uú]rate\s+a\s+pedir\s+hasta\s+el\s+final\s+de\s+la\s+oferta:?/gi, replacement: "Realiza tu pedido a continuación:" },
     { regex: /\b(el mejor del mundo|fórmula secreta|secreto que los médicos escondem|descubrimiento revolucionario|fórmula milagrosa|cura milagrosa)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "Fórmula exclusiva con ingredientes de origen natural" },
     { regex: /\b(sin efectos secundarios|100% natural y sin contraindicaciones|libre de efectos secundarios|no tiene contraindicaciones)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "Fórmula suave desarrollada con ingredientes de origen natural" },
     { regex: /\b(resultado garantido|satisfacción garantida o su dinero de vuelta|risco zero|garantía blindada)(?![a-zA-Z0-9á-úÁ-ÚñÑíÍóÓéÉáÁúÚãõÃÕçÇ])/gi, replacement: "Para mejores resultados, use de manera regular" },
+    { regex: /\b100%\s*natural\b(?!\s*y\s*sin)/gi, replacement: "con ingredientes naturales" },
+    { regex: /\bestudios?\s+cl[ií]nicos?\s+(?:respaldan|confirman|demuestran|avalan)\s+su\s+eficacia\b/gi, replacement: "fórmula desarrollada con ingredientes estudiados" },
+    { regex: /\bm[aá]s\s+de\s+[\d.,]+\s*(?:hombres|mujeres|personas|clientes|usuarios)\s+(?:han\s+reportado|reportaron|han\s+visto)\s+(?:mejoras?|resultados?)\b/gi, replacement: "Miles de personas ya probaron el producto" },
+    { regex: /\buna\s+revoluci[oó]n\b/gi, replacement: "Un apoyo natural" },
+    { regex: /\bantes\s+de\s+que\s+(?:finalice|termine|acabe)\s+la\s+oferta\b/gi, replacement: "mientras la condición especial esté disponible" },
 
     // --- SPANISH EYE/VISION HEALTH PATTERNS (phrase-level first, bare disease terms last) ---
     { regex: /\bsin\s+lentes\s+ni\s+cirugía\b/gi, replacement: "de forma natural" },
@@ -4228,6 +4252,11 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     { regex: /\b(resultado garantido|satisfação garantida ou seu dinheiro de volta|risco zero|garantia blindada)(?![a-zA-Z0-9á-úÁ-ÚãõÃÕçÇ])/gi, replacement: "Para melhores resultados, utilize o produto de forma regular" },
     { regex: /\b(se não tratar pode levar à morte|risco de mortalidade alto|silenciosa e mortal|pode te matar|morte silenciosa)(?![a-zA-Z0-9á-úÁ-ÚãõÃÕçÇ])/gi, replacement: "Mantenha seus exames em dia e sua rotina saudável" },
     { regex: /\b(comprovou sua eficácia|comprovado clinicamente|clinicamente comprovado|eficácia clínica comprovada)\b/gi, replacement: "Fórmula com ingredientes estudados" },
+    { regex: /\b100%\s*natural\b(?!\s*e\s*sem)/gi, replacement: "com ingredientes naturais" },
+    { regex: /\bestudos?\s+cl[íi]nicos?\s+(?:comprovam|confirmam|respaldam)\s+(?:sua|a)\s+efic[áa]cia\b/gi, replacement: "fórmula desenvolvida com ingredientes estudados" },
+    { regex: /\bmais\s+de\s+[\d.,]+\s*(?:homens|mulheres|pessoas|clientes|usuários)\s+(?:j[áa]\s+)?(?:relataram|reportaram|viram)\s+(?:melhoras?|resultados?)\b/gi, replacement: "Milhares de pessoas já experimentaram o produto" },
+    { regex: /\buma\s+revoluç[ãa]o\b/gi, replacement: "Um apoio natural" },
+    { regex: /\bantes\s+que\s+a\s+oferta\s+(?:finalize|termine|acabe)\b/gi, replacement: "enquanto a condição especial estiver disponível" },
 
     // --- PORTUGUESE EYE/VISION HEALTH PATTERNS (phrase-level first, bare disease terms last) ---
     { regex: /\bsem\s+óculos\s+nem\s+cirurgia\b/gi, replacement: "de forma natural" },
@@ -4263,8 +4292,9 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     { regex: /\b(?:combater|lutar)\s+eficazmente\s+contra\s+a\s+prostatite\b/gi, replacement: "auxiliar no conforto urinário e saúde da próstata" },
     { regex: /\b(?:as\s+)?doenças\s+crônicas\s+do\s+sistema\s+reprodutor\b/gi, replacement: "o conforto e bem-estar masculino" },
     { regex: /\bum\s+remédio\s+natural\b/gi, replacement: "um produto formulado com ingredientes naturais" },
-    { regex: /\bprostatite\b/gi, replacement: "conforto urinário" },
-    { regex: /\bpróstata\b/gi, replacement: "conforto masculino" },
+    { regex: /\bprostatite\b/gi, replacement: "saúde urinária" },
+    { regex: /\bpróstata\b/gi, replacement: "saúde masculina" },
+    { regex: /\b(?:recupera(?:r)?|melhora(?:r)?|restaura(?:r)?)\s+a\s+ereç[ãa]o\b/gi, replacement: "cuide da sua vitalidade masculina" },
     { regex: /\bsistema\s+reprodutor\b/gi, replacement: "bem-estar masculino" },
     { regex: /\bdoença\s+crônica\b/gi, replacement: "desconforto" },
     { regex: /\bdoenças\s+crônicas\b/gi, replacement: "desconfortos" },
@@ -4275,8 +4305,9 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     { regex: /\b(?:combatir|luchar)\s+eficazmente\s+contra\s+la\s+prostatitis\b/gi, replacement: "apoyar el confort urinario y la salud de la próstata" },
     { regex: /\b(?:las\s+)?enfermedades\s+crónicas\s+del\s+sistema\s+reproductor\b/gi, replacement: "el confort y bienestar masculino" },
     { regex: /\bun\s+remedio\s+natural\b/gi, replacement: "un producto formulado con ingredientes naturales" },
-    { regex: /\bprostatitis\b/gi, replacement: "confort urinario" },
-    { regex: /\bpróstata\b/gi, replacement: "confort masculino" },
+    { regex: /\bprostatitis\b/gi, replacement: "comodidad urinaria" },
+    { regex: /\bpróstata\b/gi, replacement: "vitalidad masculina" },
+    { regex: /\b(?:recupera(?:r)?|recuepra(?:r)?|mejora(?:r)?|restaura(?:r)?)\s+la\s+erecci[oó]n\b/gi, replacement: "cuida de tu vitalidad masculina" },
     { regex: /\bsistema\s+reproductor\b/gi, replacement: "bienestar masculino" },
     { regex: /\benfermedad\s+crónica\b/gi, replacement: "incomodidad" },
     { regex: /\benfermedades\s+crónicas\b/gi, replacement: "incomodidades" },
@@ -4300,6 +4331,44 @@ function rewriteClaimsWithLocalDictionary(html: string): string {
     cleaned = cleaned.replaceAll(item.regex, item.replacement);
   }
   return cleaned;
+}
+
+// Cloned order-form templates (Dr.Cash/COD style) are frequently reused across offers in
+// different languages, and the name/phone <input placeholder> text is often left over from
+// whatever language the template was originally built in (e.g. Italian "Nome/Cognome" on a
+// Spanish-language page) instead of matching the page it was cloned into. Normalize it here.
+const ORDER_FORM_FIELD_PLACEHOLDERS: Record<string, { name: string; phone: string }> = {
+  "pt-BR": { name: "Nome completo", phone: "Telefone/WhatsApp" },
+  "pt-PT": { name: "Nome completo", phone: "Número de telefone" },
+  es: { name: "Nombre completo", phone: "Número de teléfono" },
+  en: { name: "Full name", phone: "Phone number" },
+  it: { name: "Nome e cognome", phone: "Numero di telefono" },
+  fr: { name: "Nom complet", phone: "Numéro de téléphone" },
+  de: { name: "Vollständiger Name", phone: "Telefonnummer" },
+  nl: { name: "Volledige naam", phone: "Telefoonnummer" },
+  sv: { name: "Fullständigt namn", phone: "Telefonnummer" },
+  da: { name: "Fulde navn", phone: "Telefonnummer" },
+  fi: { name: "Koko nimi", phone: "Puhelinnumero" },
+  no: { name: "Fullt navn", phone: "Telefonnummer" },
+  ro: { name: "Nume complet", phone: "Număr de telefon" },
+  pl: { name: "Imię i nazwisko", phone: "Numer telefonu" },
+  ar: { name: "الاسم الكامل", phone: "رقم الهاتف" },
+  he: { name: "שם מלא", phone: "מספר טלפון" },
+  th: { name: "ชื่อ-นามสกุล", phone: "หมายเลขโทรศัพท์" },
+  ja: { name: "お名前", phone: "電話番号" },
+};
+
+function localizeOrderFormPlaceholders(html: string, lang: string): string {
+  const labels = ORDER_FORM_FIELD_PLACEHOLDERS[lang] || ORDER_FORM_FIELD_PLACEHOLDERS["en"];
+  return html.replace(/<input\b[^>]*>/gi, (tag) => {
+    const nameAttr = (/\bname=["']([^"']*)["']/i.exec(tag)?.[1] || "").toLowerCase();
+    const desired = nameAttr === "phone" ? labels.phone : nameAttr === "name" ? labels.name : null;
+    if (!desired) return tag;
+    if (/\bplaceholder=["'][^"']*["']/i.test(tag)) {
+      return tag.replace(/\bplaceholder=(["'])[^"']*\1/i, `placeholder="${desired}"`);
+    }
+    return tag.replace(/\/?>\s*$/, (end) => ` placeholder="${desired}"${end}`);
+  });
 }
 
 async function queryGroq(messages: any[], jsonMode = false, maxTokens = 8000) {
@@ -4468,29 +4537,83 @@ Textos para analisar:
 ${JSON.stringify(batch.map(c => c.plain), null, 2)}`
   };
 
-  if (!process.env.GROQ_API_KEY) {
-    logger.error("Compliance rewriter: GROQ_API_KEY is not configured");
-    return null;
+  const messages = [systemMessage, userMessage];
+
+  if (process.env.GROQ_API_KEY) {
+    try {
+      const responseText = await queryGroq(messages, true, 5000);
+      const parsed = extractJsonObject(responseText);
+      if (!parsed || !Array.isArray(parsed.respostas) || parsed.respostas.length === 0) {
+        throw new Error("Groq response contained no compliance rewrites");
+      }
+      return parsed.respostas;
+    } catch (err: any) {
+      logger.warn({ err: err.message }, "Compliance rewriter: Groq failed, trying OpenRouter");
+    }
+  } else {
+    logger.warn("Compliance rewriter: GROQ_API_KEY is not configured, trying OpenRouter");
   }
 
-  try {
-    const responseText = await queryGroq([systemMessage, userMessage], true, 5000);
-    const parsed = extractJsonObject(responseText);
-    if (!parsed || !Array.isArray(parsed.respostas) || parsed.respostas.length === 0) {
-      throw new Error("Groq response contained no compliance rewrites");
+  if (process.env.OPENROUTER_API_KEY) {
+    try {
+      const responseText = await queryOpenRouter(messages, true, 5000);
+      const parsed = extractJsonObject(responseText);
+      if (!parsed || !Array.isArray(parsed.respostas) || parsed.respostas.length === 0) {
+        throw new Error("OpenRouter response contained no compliance rewrites");
+      }
+      return parsed.respostas;
+    } catch (err: any) {
+      logger.warn({ err: err.message }, "Compliance rewriter: OpenRouter also failed; applying local safety dictionary");
+      return null;
     }
-    return parsed.respostas;
-  } catch (err: any) {
-    logger.warn({ err: err.message }, "Compliance rewriter: Groq response failed; applying local safety dictionary");
-    return null;
   }
+
+  logger.error("Compliance rewriter: no AI provider configured (Groq/OpenRouter); applying local safety dictionary");
+  return null;
 }
 
-async function rewriteClaimsForCompliance(html: string): Promise<{ html: string; aiFailed: boolean }> {
+// Cloned COD/order-form templates (Everad/Dr.Cash style) often drive their layout — image and
+// price positioning — from a bundled main.js that queries the countdown element at load time.
+// Deleting that element from the DOM (like stripBeforeAfterSections does for testimonial/review
+// blocks) throws inside that script and breaks the rest of the page's layout. Hiding it with CSS
+// instead keeps the DOM intact for any script that expects it to exist, while making the fake
+// urgency invisible to real visitors and ad reviewers.
+// Cloned pages often ship with `body { display: none }` (or opacity/visibility hidden) until the
+// template's own bundled JS reveals it — and that JS can be a third-party widget (a carousel
+// library, an A/B test snippet, etc.) with its own fragile assumptions about the exact DOM it
+// runs against. Our compliance rewriting/asset inlining can shift that DOM just enough to make
+// such a script throw, and an uncaught error there stops it from ever revealing the page — a
+// blank page with no console error the user caused. Rather than trying to defend every cloned
+// template's own scripts individually, force the page visible on a short delay and on any error,
+// regardless of which script (ours or the original site's) failed to do it.
+function injectBodyRevealSafetyNet(html: string): string {
+  const script = `<script>(function(){function r(){try{var s=getComputedStyle(document.body);if(s.display==="none")document.body.style.setProperty("display","block","important");if(s.visibility==="hidden")document.body.style.setProperty("visibility","visible","important");if(s.opacity==="0")document.body.style.setProperty("opacity","1","important");}catch(_){}}window.addEventListener("error",r,true);setTimeout(r,1200);if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",r);else r();})();</script>`;
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${script}\n</body>`);
+  return html + script;
+}
+
+function hideCountdownTimers(html: string): string {
+  const hideRule = `<style>[class*="countdown" i],[id*="countdown" i],[class*="timer" i],[id*="timer" i]{display:none !important;}</style>`;
+  if (/<\/head\s*>/i.test(html)) return html.replace(/<\/head\s*>/i, `${hideRule}\n</head>`);
+  if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, (tag) => `${tag}\n${hideRule}`);
+  return hideRule + html;
+}
+
+async function rewriteClaimsForCompliance(rawHtml: string): Promise<{ html: string; aiFailed: boolean }> {
+  // Structural violations (before/after/testimonial blocks) can't be fixed by rewriting text — the
+  // whole element has to go. Fake countdown timers are neutralized separately (see
+  // hideCountdownTimers) since deleting them risks breaking template JS that depends on them.
+  const html = hideCountdownTimers(stripBeforeAfterSections(rawHtml));
   try {
     const candidatesList: ComplianceCandidateItem[] = [];
     const seenPlain = new Set<string>();
-    const tagRegex = /<(h[1-6]|p|li|div|td|a|span|button)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
+    // The negative lookahead keeps this from pairing an outer tag's opening with an INNER,
+    // same-named tag's closing (e.g. matching <div class="form_block"> up to the </div> that
+    // actually belongs to a nested <div class="form_block_title">). Left unguarded, replacing
+    // that mismatched span deletes the inner tag's own opening tag but leaves its closing tag
+    // behind, corrupting the DOM (the dangling </div> closes the wrong ancestor early, dumping
+    // everything after it — the form, price, etc. — outside the card it was meant to sit in).
+    const tagRegex = /<(h[1-6]|p|li|div|td|a|span|button)(?:\s[^>]*)?>((?:(?!<\1\b)[\s\S])*?)<\/\1>/gi;
     let match;
     tagRegex.lastIndex = 0;
 
@@ -4574,12 +4697,12 @@ function stripBeforeAfterSections(html: string): string {
         const classOrIdMatch = /\s(class|id)=['"]([^'"]*)['"]/i.exec(fullStartTag);
         if (classOrIdMatch) {
           const attrVal = classOrIdMatch[2].toLowerCase();
-          const matchesKeyword = 
-            attrVal.includes("result") || 
-            attrVal.includes("before-after") || 
-            attrVal.includes("bef-aft") || 
-            attrVal.includes("testimonial") || 
-            attrVal.includes("review") || 
+          const matchesKeyword =
+            attrVal.includes("result") ||
+            attrVal.includes("before-after") ||
+            attrVal.includes("bef-aft") ||
+            attrVal.includes("testimonial") ||
+            attrVal.includes("review") ||
             attrVal.includes("befaft");
             
           if (matchesKeyword) {
@@ -6929,6 +7052,7 @@ ${richContext}`;
         lemonWebmasterToken,
         cookies
       );
+      cloned = localizeOrderFormPlaceholders(cloned, detectedLang);
 
       const cloneUpsell = UPSELL_LOCALIZATION[detectedLang] || UPSELL_LOCALIZATION["pt-BR"];
       let contactDomain = "suporte.com";
@@ -6940,6 +7064,7 @@ ${richContext}`;
         cloned,
         buildCookieBanner(cloneUpsell, meta.primaryColor || "#16a34a") + buildComplianceModals(cloneUpsell, meta.primaryColor || "#16a34a", contactEmail)
       );
+      cloned = injectBodyRevealSafetyNet(cloned);
 
       logger.info({ aiFailed: compliance.aiFailed }, "Option B (keep original structure): clone generated");
 
