@@ -24,6 +24,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/domains": "Meus domínios",
   "/postbacks": "API",
   "/drcash": "Dr. Cash",
+  "/offer-agent": "Agente de Ofertas",
   "/pricing": "Planos",
   "/support": "Suporte",
 };

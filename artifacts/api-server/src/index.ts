@@ -35,6 +35,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { initDb } from "./lib/sqlite";
 import { seedDb } from "./lib/seed";
+import { startOfferAgentScheduler } from "./lib/offer-agent/runner";
 
 const rawPort = process.env["PORT"];
 
@@ -52,6 +53,7 @@ if (Number.isNaN(port) || port <= 0) {
 
 await initDb();
 await seedDb();
+startOfferAgentScheduler();
 
 app.listen(port, (err) => {
   if (err) {

@@ -628,9 +628,69 @@ async function initPostgresDb() {
       );
     `);
   } catch (e) {}
+  try {
+    await db.exec(OFFER_AGENT_SCHEMA.replace(/__PK__/g, "SERIAL PRIMARY KEY"));
+  } catch (e) {}
 
   return db;
 }
+
+// Offer agent (Shopee -> Telegram) tables. Timestamps are ISO strings written by the app and
+// flags are 0/1 integers so the same SQL works unchanged on both Postgres and SQLite.
+const OFFER_AGENT_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS offer_agent_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    interval_hours INTEGER NOT NULL DEFAULT 2,
+    min_discount INTEGER NOT NULL DEFAULT 20,
+    min_sales INTEGER NOT NULL DEFAULT 100,
+    min_rating REAL NOT NULL DEFAULT 4.5,
+    max_posts_per_run INTEGER NOT NULL DEFAULT 3,
+    keywords TEXT,
+    shopee_app_id TEXT,
+    shopee_secret_encrypted TEXT,
+    telegram_bot_token_encrypted TEXT,
+    telegram_chat_id TEXT,
+    last_run_at TEXT,
+    updated_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS offer_agent_runs (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    trigger_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    status TEXT NOT NULL,
+    found INTEGER NOT NULL DEFAULT 0,
+    selected INTEGER NOT NULL DEFAULT 0,
+    posted INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_offer_agent_runs_user ON offer_agent_runs(user_id, started_at);
+  CREATE TABLE IF NOT EXISTS offer_agent_posts (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    run_id INTEGER REFERENCES offer_agent_runs(id) ON DELETE SET NULL,
+    marketplace TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    product_name TEXT,
+    image_url TEXT,
+    price REAL,
+    original_price REAL,
+    discount INTEGER,
+    sales INTEGER,
+    rating REAL,
+    commission_rate REAL,
+    affiliate_url TEXT,
+    channel TEXT NOT NULL,
+    copy_text TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    posted_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_offer_agent_posts_user_item ON offer_agent_posts(user_id, item_id, posted_at);
+`;
 
 /**
  * Local dev database — real SQLite file, no remote/network dependency.
@@ -1046,6 +1106,7 @@ async function initSqliteDb() {
   try {
     db.execSync("UPDATE tracking_visits SET country_code = 'LOCAL', country_name = 'Ambiente local', city = 'Localhost' WHERE ip_address IN ('::1', '127.0.0.1') AND (country_name IS NULL OR country_name = 'Não identificado');");
   } catch (e) {}
+  db.execSync(OFFER_AGENT_SCHEMA.replace(/__PK__/g, "INTEGER PRIMARY KEY AUTOINCREMENT"));
 
   const visitColumns = _sqlite.prepare("PRAGMA table_info(tracking_visits)").all() as Array<{ name: string; notnull: number }>;
   const presellColumn = visitColumns.find((column) => column.name === "presell_id");

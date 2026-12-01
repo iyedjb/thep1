@@ -12,6 +12,7 @@ import mercadopagoRouter from "./mercadopago";
 import adminRouter from "./admin";
 import trackingRouter from "./tracking";
 import postbacksRouter from "./postbacks";
+import offerAgentRouter from "./offer-agent";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(keywordsRouter);
 router.use(trendsRouter);
 router.use(generatorRouter);
 router.use(drcashRouter);
+router.use(offerAgentRouter);
 
 export default router;
