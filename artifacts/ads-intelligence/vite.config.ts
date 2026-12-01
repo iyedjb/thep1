@@ -51,8 +51,11 @@ function campaignPageProxy(): Plugin {
 export default defineConfig({
   base: basePath,
   define: {
+    // When the client id isn't available at build time (Docker image build: Coolify only provides
+    // it at runtime), bake a placeholder that server/index.ts swaps for the real value when the
+    // container starts — avoiding a slow, memory-heavy frontend rebuild on every boot.
     "import.meta.env.VITE_GOOGLE_CLIENT_ID": JSON.stringify(
-      workspaceEnv.VITE_GOOGLE_CLIENT_ID || workspaceEnv.GOOGLE_CLIENT_ID || "",
+      workspaceEnv.VITE_GOOGLE_CLIENT_ID || workspaceEnv.GOOGLE_CLIENT_ID || "__CLICQLAB_GOOGLE_CLIENT_ID__",
     ),
   },
   plugins: [

@@ -1,4 +1,5 @@
 import { spawn, ChildProcess, execSync } from "child_process";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -173,19 +174,50 @@ async function runCommand(
   });
 }
 
+// vite.config.ts bakes "__CLICQLAB_GOOGLE_CLIENT_ID__" into the bundle when the Google client id
+// isn't available at build time (the Docker image build). Swap it for the runtime value here.
+function injectRuntimeFrontendConfig(distDir: string) {
+  const placeholder = "__CLICQLAB_GOOGLE_CLIENT_ID__";
+  const clientId = process.env.VITE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || "";
+  const assetsDir = path.join(distDir, "assets");
+  // Pristine copies (still containing the placeholder) live outside assets/ so they aren't served;
+  // patching always starts from them, so a plain container restart with a changed env still works.
+  const originalsDir = path.join(distDir, ".runtime-originals");
+  let patched = 0;
+  if (fs.existsSync(assetsDir)) {
+    for (const file of fs.readdirSync(assetsDir)) {
+      if (!file.endsWith(".js")) continue;
+      const filePath = path.join(assetsDir, file);
+      const originalPath = path.join(originalsDir, file);
+      if (!fs.existsSync(originalPath)) {
+        const current = fs.readFileSync(filePath, "utf8");
+        if (!current.includes(placeholder)) continue;
+        fs.mkdirSync(originalsDir, { recursive: true });
+        fs.writeFileSync(originalPath, current);
+      }
+      fs.writeFileSync(filePath, fs.readFileSync(originalPath, "utf8").split(placeholder).join(clientId));
+      patched++;
+    }
+  }
+  console.log(`\x1b[1m\x1b[34m[System] Runtime frontend config applied (${patched} file(s); Google client id ${clientId ? "set" : "MISSING"}).\x1b[0m`);
+}
+
 async function start() {
   console.log(`\x1b[1m\x1b[34m[System] Mode: ${isProduction ? "production" : "development"}\x1b[0m`);
   try {
     if (isProduction) {
-      // Rebuild the API bundle (fast esbuild step) so startup never depends on a stale or missing
-      // dist/. The frontend is built here too, at container start, because vite.config.ts bakes
-      // VITE_GOOGLE_CLIENT_ID into the bundle and Coolify only provides that variable at runtime —
-      // an image-time build would ship an empty client id.
+      // Rebuild the API bundle (fast esbuild step, a few seconds) so startup never depends on a
+      // stale or missing dist/.
       console.log("\x1b[1m\x1b[34m[System] Building API server...\x1b[0m");
       await runCommand(path.join(rootDir, "artifacts/api-server"), pnpmCmd, [...pnpmArgs, "run", "build"], {});
-      console.log("\x1b[1m\x1b[34m[System] Building frontend...\x1b[0m");
-      await runCommand(path.join(rootDir, "artifacts/ads-intelligence"), pnpmCmd, [...pnpmArgs, "run", "build"], {});
-      console.log("\x1b[1m\x1b[34m[System] Frontend built successfully.\x1b[0m");
+      // The frontend is already built into the image (Dockerfile `pnpm run build`). Building it again
+      // here is slow and memory-heavy on the VPS, so only fall back to that if dist/ is missing.
+      const frontendDir = path.join(rootDir, "artifacts/ads-intelligence");
+      if (!fs.existsSync(path.join(frontendDir, "dist", "index.html"))) {
+        console.log("\x1b[1m\x1b[34m[System] Frontend build not found in the image, building it now...\x1b[0m");
+        await runCommand(frontendDir, pnpmCmd, [...pnpmArgs, "run", "build"], {});
+      }
+      injectRuntimeFrontendConfig(path.join(frontendDir, "dist"));
     } else {
       console.log("\x1b[1m\x1b[34m[System] Building API server...\x1b[0m");
       await runCommand(
