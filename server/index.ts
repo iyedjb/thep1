@@ -25,7 +25,11 @@ interface Service {
   color: string;
 }
 
-const services: Service[] = [
+// The Docker image sets NODE_ENV=production; local `pnpm start` leaves it unset. Read it here,
+// before any per-service env override, so production never inherits the local dev setup.
+const isProduction = process.env.NODE_ENV === "production";
+
+const devServices: Service[] = [
   {
     name: "API",
     cwd: path.join(rootDir, "artifacts/api-server"),
@@ -51,6 +55,32 @@ const services: Service[] = [
     color: "\x1b[32m", // Green
   },
 ];
+
+// Production: compiled API (node dist) on the real database, and the prebuilt frontend served by
+// `vite preview` (keeps the campaign-page proxy plugin from vite.config.ts). No NODE_ENV or
+// DATABASE_MODE override here — those used to force the local dev setup (SQLite inside the
+// container, wiped on every deploy) onto production. With NODE_ENV=production and DATABASE_URL
+// set, initDb() picks Postgres.
+const productionServices: Service[] = [
+  {
+    name: "API",
+    cwd: path.join(rootDir, "artifacts/api-server"),
+    command: pnpmCmd,
+    args: [...pnpmArgs, "run", "start"],
+    env: { PORT: "3002" },
+    color: "\x1b[36m",
+  },
+  {
+    name: "Ads",
+    cwd: path.join(rootDir, "artifacts/ads-intelligence"),
+    command: pnpmCmd,
+    args: [...pnpmArgs, "run", "serve"],
+    env: { PORT: process.env.ADS_PORT || "3001" },
+    color: "\x1b[32m",
+  },
+];
+
+const services = isProduction ? productionServices : devServices;
 
 const activeProcesses: ChildProcess[] = [];
 
@@ -144,17 +174,30 @@ async function runCommand(
 }
 
 async function start() {
-  console.log("\x1b[1m\x1b[34m[System] Building API server...\x1b[0m");
+  console.log(`\x1b[1m\x1b[34m[System] Mode: ${isProduction ? "production" : "development"}\x1b[0m`);
   try {
-    await runCommand(
-      path.join(rootDir, "artifacts/api-server"),
-      pnpmCmd,
-      [...pnpmArgs, "run", "build"],
-      { PORT: "3002", NODE_ENV: "development", DATABASE_MODE: "sqlite" }
-    );
-    console.log("\x1b[1m\x1b[34m[System] API server built successfully.\x1b[0m");
+    if (isProduction) {
+      // Rebuild the API bundle (fast esbuild step) so startup never depends on a stale or missing
+      // dist/. The frontend is built here too, at container start, because vite.config.ts bakes
+      // VITE_GOOGLE_CLIENT_ID into the bundle and Coolify only provides that variable at runtime —
+      // an image-time build would ship an empty client id.
+      console.log("\x1b[1m\x1b[34m[System] Building API server...\x1b[0m");
+      await runCommand(path.join(rootDir, "artifacts/api-server"), pnpmCmd, [...pnpmArgs, "run", "build"], {});
+      console.log("\x1b[1m\x1b[34m[System] Building frontend...\x1b[0m");
+      await runCommand(path.join(rootDir, "artifacts/ads-intelligence"), pnpmCmd, [...pnpmArgs, "run", "build"], {});
+      console.log("\x1b[1m\x1b[34m[System] Frontend built successfully.\x1b[0m");
+    } else {
+      console.log("\x1b[1m\x1b[34m[System] Building API server...\x1b[0m");
+      await runCommand(
+        path.join(rootDir, "artifacts/api-server"),
+        pnpmCmd,
+        [...pnpmArgs, "run", "build"],
+        { PORT: "3002", NODE_ENV: "development", DATABASE_MODE: "sqlite" }
+      );
+      console.log("\x1b[1m\x1b[34m[System] API server built successfully.\x1b[0m");
+    }
   } catch (error: any) {
-    console.error("\x1b[31m[System] API build failed:\x1b[0m", error.message);
+    console.error("\x1b[31m[System] Build failed:\x1b[0m", error.message);
     process.exit(1);
   }
 

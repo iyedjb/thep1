@@ -103,6 +103,13 @@ router.post("/admin/setup", async (req, res) => {
   const email = normalizeEmail(req.body?.email);
   const password = String(req.body?.password || "");
   if (name.length < 2 || !email.includes("@") || password.length < 8) return void res.status(400).json({ error: "Informe nome, e-mail válido e senha com pelo menos 8 caracteres." });
+  // While no admin exists this endpoint is public, so whoever reaches it first would own the panel.
+  // Pin it to ADMIN_OWNER_EMAIL; in production, refuse entirely until that variable is set.
+  const ownerEmail = normalizeEmail(process.env.ADMIN_OWNER_EMAIL);
+  if (ownerEmail ? email !== ownerEmail : process.env.NODE_ENV === "production") {
+    logger.warn({ attemptedEmail: email }, "Admin owner setup refused (ADMIN_OWNER_EMAIL mismatch or not configured)");
+    return void res.status(403).json({ error: "Este e-mail não está autorizado a criar o acesso proprietário." });
+  }
   const db = getDb();
   try {
     const row = await db.prepare("SELECT COUNT(*) as count FROM admin_accounts").get() as any;
