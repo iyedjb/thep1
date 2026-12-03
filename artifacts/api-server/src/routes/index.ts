@@ -12,11 +12,14 @@ import mercadopagoRouter from "./mercadopago";
 import adminRouter from "./admin";
 import trackingRouter from "./tracking";
 import postbacksRouter from "./postbacks";
-import offerAgentRouter from "./offer-agent";
+import offerAgentRouter, { offerAgentPublicRouter } from "./offer-agent";
+import productRadarRouter from "./product-radar";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+// Must come before generatorRouter's catch-all /public/:slug handler.
+router.use(offerAgentPublicRouter);
 router.use(authRouter);
 router.use(googleAdsAuthRouter);
 router.use(mercadopagoRouter);
@@ -30,5 +33,6 @@ router.use(trendsRouter);
 router.use(generatorRouter);
 router.use(drcashRouter);
 router.use(offerAgentRouter);
+router.use(productRadarRouter);
 
 export default router;

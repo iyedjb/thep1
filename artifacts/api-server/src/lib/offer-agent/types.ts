@@ -34,6 +34,14 @@ export type OfferAgentSettings = {
   shopeeSecret: string;
   telegramBotToken: string;
   telegramChatId: string;
+  /** Public "link na bio" page at /ofertas/{vitrineSlug} listing recently published offers. */
+  vitrineEnabled: boolean;
+  vitrineSlug: string;
+  vitrineTitle: string;
+  /** Render a vertical video for every offer published by a real run. */
+  videoAuto: boolean;
+  /** Call to action drawn at the bottom of the video, e.g. "Link na bio". */
+  videoCta: string;
   lastRunAt: string | null;
 };
 

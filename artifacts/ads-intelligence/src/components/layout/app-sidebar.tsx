@@ -38,6 +38,7 @@ const navItems = [
   { path: "/traffic-manager", label: "Gestor de Tráfego" },
   { path: "/trends", label: "Search Keyword" },
   { path: "/offer-agent", label: "Agente de Ofertas" },
+  { path: "/product-radar", label: "Radar de produtos" },
 ];
 
 function formatCustomerId(value: string) {

@@ -21,6 +21,18 @@ export async function getGoogleTrendsData(
   geo: string = "Global",
   timeRange: string = "12m"
 ): Promise<TrendsData> {
+  return (await getGoogleTrendsDataWithSource(keyword, geo, timeRange)).data;
+}
+
+/**
+ * Same as getGoogleTrendsData, but also says where the numbers came from: "gemini" (AI estimate)
+ * or "local" (randomized placeholder that must not be used to rank anything).
+ */
+export async function getGoogleTrendsDataWithSource(
+  keyword: string,
+  geo: string = "Global",
+  timeRange: string = "12m"
+): Promise<{ data: TrendsData; source: "gemini" | "local" }> {
   const genAI = getGenAI();
   if (genAI) {
     try {
@@ -54,9 +66,12 @@ Responda APENAS o JSON, sem markdown, sem code blocks, sem texto adicional.`;
 
       if (parsed.interestOverTime && parsed.interestByRegion && parsed.relatedQueries) {
         return {
-          interestOverTime: parsed.interestOverTime,
-          interestByRegion: parsed.interestByRegion,
-          relatedQueries: parsed.relatedQueries,
+          data: {
+            interestOverTime: parsed.interestOverTime,
+            interestByRegion: parsed.interestByRegion,
+            relatedQueries: parsed.relatedQueries,
+          },
+          source: "gemini",
         };
       }
     } catch (err: any) {
@@ -65,7 +80,7 @@ Responda APENAS o JSON, sem markdown, sem code blocks, sem texto adicional.`;
   }
 
   // Fallback to high-fidelity local trends generator
-  return generateLocalTrendsData(keyword, geo, timeRange);
+  return { data: generateLocalTrendsData(keyword, geo, timeRange), source: "local" };
 }
 
 function generateLocalTrendsData(keyword: string, geo: string, timeRange: string = "12m"): TrendsData {

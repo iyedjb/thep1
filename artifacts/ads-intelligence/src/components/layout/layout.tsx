@@ -25,6 +25,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/postbacks": "API",
   "/drcash": "Dr. Cash",
   "/offer-agent": "Agente de Ofertas",
+  "/product-radar": "Radar de produtos",
   "/pricing": "Planos",
   "/support": "Suporte",
 };

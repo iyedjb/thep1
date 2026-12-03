@@ -15,7 +15,7 @@ function publicBaseUrl(req: any) {
 
 const RESERVED_SLUGS = new Set([
   "api", "admin", "assets", "campaigns", "checkout", "creator", "dashboard", "domains",
-  "drcash", "favicon", "google-trends", "keywords", "login", "offer-agent", "p", "pricing", "reports",
+  "drcash", "favicon", "google-trends", "keywords", "login", "offer-agent", "ofertas", "p", "pricing", "product-radar", "reports",
   "signup", "support", "tracking", "traffic-manager", "trends",
 ]);
 

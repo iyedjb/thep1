@@ -631,6 +631,12 @@ async function initPostgresDb() {
   try {
     await db.exec(OFFER_AGENT_SCHEMA.replace(/__PK__/g, "SERIAL PRIMARY KEY"));
   } catch (e) {}
+  for (const stmt of OFFER_AGENT_MIGRATIONS) {
+    try { await db.exec(stmt.replace(/__PK__/g, "SERIAL PRIMARY KEY").replace(/__BLOB__/g, "BYTEA")); } catch (e) {}
+  }
+  try {
+    await db.exec(PRODUCT_RADAR_SCHEMA.replace(/__PK__/g, "SERIAL PRIMARY KEY"));
+  } catch (e) {}
 
   return db;
 }
@@ -690,6 +696,75 @@ const OFFER_AGENT_SCHEMA = `
     posted_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_offer_agent_posts_user_item ON offer_agent_posts(user_id, item_id, posted_at);
+`;
+
+// Idempotent additions for databases created before each column existed (failures = already applied).
+const OFFER_AGENT_MIGRATIONS = [
+  "ALTER TABLE offer_agent_settings ADD COLUMN vitrine_enabled INTEGER NOT NULL DEFAULT 0;",
+  "ALTER TABLE offer_agent_settings ADD COLUMN vitrine_slug TEXT;",
+  "ALTER TABLE offer_agent_settings ADD COLUMN vitrine_title TEXT;",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_offer_agent_vitrine_slug ON offer_agent_settings(vitrine_slug) WHERE vitrine_slug IS NOT NULL;",
+  "ALTER TABLE offer_agent_settings ADD COLUMN video_auto INTEGER NOT NULL DEFAULT 0;",
+  "ALTER TABLE offer_agent_settings ADD COLUMN video_cta TEXT;",
+  // Royalty-free tracks uploaded by the user; kept in the database so they survive redeploys.
+  `CREATE TABLE IF NOT EXISTS offer_agent_music (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    data __BLOB__ NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  // Rendered videos live on disk (regenerable); this table is their index.
+  `CREATE TABLE IF NOT EXISTS offer_agent_videos (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id TEXT,
+    product_name TEXT,
+    file_name TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL
+  );`,
+  "CREATE INDEX IF NOT EXISTS idx_offer_agent_videos_user ON offer_agent_videos(user_id, created_at);",
+];
+
+// Product radar: manually registered infoproducts (Hotmart/Kiwify...) and the ads generated for
+// radar candidates. Same conventions as the offer agent tables (ISO text timestamps, portable SQL).
+const PRODUCT_RADAR_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS product_radar_infoproducts (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    price REAL NOT NULL DEFAULT 0,
+    commission_rate REAL NOT NULL DEFAULT 0,
+    commission_value REAL NOT NULL DEFAULT 0,
+    temperature INTEGER,
+    affiliate_url TEXT,
+    sales_page_url TEXT,
+    image_url TEXT,
+    keywords TEXT,
+    page_checked_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_radar_infoproducts_user ON product_radar_infoproducts(user_id);
+  CREATE TABLE IF NOT EXISTS product_radar_ads (
+    id __PK__,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    candidate_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    product_name TEXT,
+    price REAL,
+    affiliate_url TEXT,
+    provider TEXT,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_radar_ads_user ON product_radar_ads(user_id, created_at);
 `;
 
 /**
@@ -1107,6 +1182,10 @@ async function initSqliteDb() {
     db.execSync("UPDATE tracking_visits SET country_code = 'LOCAL', country_name = 'Ambiente local', city = 'Localhost' WHERE ip_address IN ('::1', '127.0.0.1') AND (country_name IS NULL OR country_name = 'Não identificado');");
   } catch (e) {}
   db.execSync(OFFER_AGENT_SCHEMA.replace(/__PK__/g, "INTEGER PRIMARY KEY AUTOINCREMENT"));
+  for (const stmt of OFFER_AGENT_MIGRATIONS) {
+    try { db.execSync(stmt.replace(/__PK__/g, "INTEGER PRIMARY KEY AUTOINCREMENT").replace(/__BLOB__/g, "BLOB")); } catch (e) {}
+  }
+  db.execSync(PRODUCT_RADAR_SCHEMA.replace(/__PK__/g, "INTEGER PRIMARY KEY AUTOINCREMENT"));
 
   const visitColumns = _sqlite.prepare("PRAGMA table_info(tracking_visits)").all() as Array<{ name: string; notnull: number }>;
   const presellColumn = visitColumns.find((column) => column.name === "presell_id");

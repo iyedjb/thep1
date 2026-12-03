@@ -26,6 +26,7 @@ import ApiPostbacksPage from "@/pages/api-postbacks";
 import ActivityPage from "@/pages/activity";
 import ApiEventsPage from "@/pages/api-events";
 import OfferAgentPage from "@/pages/offer-agent";
+import ProductRadarPage from "@/pages/product-radar";
 import { GoogleAdsGate } from "@/components/google-ads/google-ads-gate";
 
 const queryClient = new QueryClient({
@@ -88,6 +89,7 @@ function Router() {
       <ProtectedRoute path="/postbacks/:id" component={ApiEventsPage} />
       <ProtectedRoute path="/drcash" component={DrCash} />
       <ProtectedRoute path="/offer-agent" component={OfferAgentPage} />
+      <ProtectedRoute path="/product-radar" component={ProductRadarPage} />
       <ProtectedRoute path="/support" component={SupportPage} />
       <ProtectedRoute path="/pricing" component={PricingPage} />
       <Route component={NotFound} />

@@ -3,6 +3,7 @@ import { demoProducts } from "./demo";
 import { fetchShopeeOffers, resolveShopeeAffiliateLink } from "./shopee";
 import { sendTelegramOffer } from "./telegram";
 import { writeCaptions } from "./copywriter";
+import { startVideoJob } from "./video-jobs";
 import {
   createRun,
   finishRun,
@@ -51,6 +52,15 @@ export function hasTelegram(s: OfferAgentSettings) {
   return !!(s.telegramBotToken && s.telegramChatId);
 }
 
+export function hasVitrine(s: OfferAgentSettings) {
+  return !!(s.vitrineEnabled && s.vitrineSlug);
+}
+
+/** At least one place to publish to. */
+export function hasDestination(s: OfferAgentSettings) {
+  return hasTelegram(s) || hasVitrine(s);
+}
+
 export async function runOfferAgent(
   userId: number,
   options: { dryRun: boolean; trigger: "manual" | "schedule" | "preview" },
@@ -62,7 +72,7 @@ export async function runOfferAgent(
     const useShopee = hasShopee(settings);
     if (!options.dryRun) {
       if (!useShopee) throw new OfferAgentUserError("Configure o AppID e o Secret da Shopee antes de publicar.");
-      if (!hasTelegram(settings)) throw new OfferAgentUserError("Configure o bot e o canal do Telegram antes de publicar.");
+      if (!hasDestination(settings)) throw new OfferAgentUserError("Ative a vitrine ou configure o Telegram antes de publicar.");
     }
     const source: "shopee" | "demo" = useShopee ? "shopee" : "demo";
 
@@ -95,19 +105,43 @@ export async function runOfferAgent(
     await markLastRun(userId, new Date().toISOString());
     const runId = await createRun(userId, options.trigger, source);
     try {
+      const toTelegram = hasTelegram(settings);
+      const toVitrine = hasVitrine(settings);
       for (let i = 0; i < prepared.length; i++) {
         const offer = prepared[i];
-        if (i > 0) await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_POSTS_MS));
-        try {
-          await sendTelegramOffer(settings.telegramBotToken, settings.telegramChatId, offer);
-          offer.postStatus = "posted";
-          result.posted++;
-          await recordPost(userId, runId, offer, "telegram", "posted");
-        } catch (err: any) {
-          offer.postStatus = "failed";
-          offer.postError = err instanceof OfferAgentUserError ? err.message : "Falha ao publicar.";
-          result.failed++;
-          await recordPost(userId, runId, offer, "telegram", "failed", offer.postError);
+        let published = false;
+        if (toVitrine) {
+          // The vitrine page reads straight from the posts table, so recording it is the publication.
+          await recordPost(userId, runId, offer, "vitrine", "posted");
+          published = true;
+        }
+        if (toTelegram) {
+          if (i > 0) await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_POSTS_MS));
+          try {
+            await sendTelegramOffer(settings.telegramBotToken, settings.telegramChatId, offer);
+            await recordPost(userId, runId, offer, "telegram", "posted");
+            published = true;
+          } catch (err: any) {
+            offer.postError = err instanceof OfferAgentUserError ? err.message : "Falha ao publicar.";
+            await recordPost(userId, runId, offer, "telegram", "failed", offer.postError);
+          }
+        }
+        offer.postStatus = published ? "posted" : "failed";
+        if (published) result.posted++;
+        if (offer.postError) result.failed++;
+      }
+      if (settings.videoAuto) {
+        // Queued in the background (one render at a time); the run itself doesn't wait for them.
+        for (const offer of prepared.filter((o) => o.postStatus === "posted")) {
+          await startVideoJob(userId, offer.itemId, {
+            name: offer.name,
+            imageUrl: offer.imageUrl,
+            price: offer.price,
+            originalPrice: offer.originalPrice,
+            discount: offer.discount,
+            rating: offer.rating,
+            sales: offer.sales,
+          }).catch((err) => logger.warn({ userId, err: err?.message }, "Offer agent: could not queue video"));
         }
       }
       const status = result.failed === 0 ? "success" : result.posted > 0 ? "partial" : "error";
@@ -139,7 +173,7 @@ export function startOfferAgentScheduler() {
     try {
       const now = Date.now();
       const due = (await listEnabledSettings()).filter((s) => {
-        if (!hasShopee(s) || !hasTelegram(s)) return false;
+        if (!hasShopee(s) || !hasDestination(s)) return false;
         const last = s.lastRunAt ? Date.parse(s.lastRunAt) : 0;
         return !last || now - last >= s.intervalHours * 60 * 60 * 1000;
       });

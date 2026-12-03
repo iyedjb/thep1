@@ -60,6 +60,8 @@ async function buildAll() {
       "@grpc/*",
       "@swc/*",
       "@aws-sdk/*",
+      // Resolves its platform binary relative to its own package directory at runtime.
+      "@ffmpeg-installer/*",
       "@azure/*",
       "@opentelemetry/*",
       "@google-cloud/*",

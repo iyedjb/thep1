@@ -2,6 +2,8 @@ import { getDb } from "../sqlite";
 import { decryptSecret, encryptSecret } from "../secret-box";
 import type { OfferAgentSettings, PreparedOffer } from "./types";
 
+export const DEFAULT_VIDEO_CTA = "Link na bio";
+
 const DEFAULTS = {
   enabled: false,
   intervalHours: 2,
@@ -21,6 +23,11 @@ function rowToSettings(userId: number, row: any): OfferAgentSettings {
       shopeeSecret: "",
       telegramBotToken: "",
       telegramChatId: "",
+      vitrineEnabled: false,
+      vitrineSlug: "",
+      vitrineTitle: "",
+      videoAuto: false,
+      videoCta: DEFAULT_VIDEO_CTA,
       lastRunAt: null,
     };
   }
@@ -37,6 +44,11 @@ function rowToSettings(userId: number, row: any): OfferAgentSettings {
     shopeeSecret: decryptSecret(row.shopee_secret_encrypted),
     telegramBotToken: decryptSecret(row.telegram_bot_token_encrypted),
     telegramChatId: row.telegram_chat_id || "",
+    vitrineEnabled: Number(row.vitrine_enabled) === 1,
+    vitrineSlug: row.vitrine_slug || "",
+    vitrineTitle: row.vitrine_title || "",
+    videoAuto: Number(row.video_auto) === 1,
+    videoCta: row.video_cta || DEFAULT_VIDEO_CTA,
     lastRunAt: row.last_run_at || null,
   };
 }
@@ -52,8 +64,9 @@ export async function saveSettings(s: OfferAgentSettings): Promise<void> {
   await getDb().prepare(`
     INSERT INTO offer_agent_settings
       (user_id, enabled, interval_hours, min_discount, min_sales, min_rating, max_posts_per_run, keywords,
-       shopee_app_id, shopee_secret_encrypted, telegram_bot_token_encrypted, telegram_chat_id, last_run_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       shopee_app_id, shopee_secret_encrypted, telegram_bot_token_encrypted, telegram_chat_id,
+       vitrine_enabled, vitrine_slug, vitrine_title, video_auto, video_cta, last_run_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET
       enabled = excluded.enabled,
       interval_hours = excluded.interval_hours,
@@ -66,6 +79,11 @@ export async function saveSettings(s: OfferAgentSettings): Promise<void> {
       shopee_secret_encrypted = excluded.shopee_secret_encrypted,
       telegram_bot_token_encrypted = excluded.telegram_bot_token_encrypted,
       telegram_chat_id = excluded.telegram_chat_id,
+      vitrine_enabled = excluded.vitrine_enabled,
+      vitrine_slug = excluded.vitrine_slug,
+      vitrine_title = excluded.vitrine_title,
+      video_auto = excluded.video_auto,
+      video_cta = excluded.video_cta,
       updated_at = excluded.updated_at
   `).run(
     s.userId,
@@ -80,9 +98,128 @@ export async function saveSettings(s: OfferAgentSettings): Promise<void> {
     s.shopeeSecret ? encryptSecret(s.shopeeSecret) : null,
     s.telegramBotToken ? encryptSecret(s.telegramBotToken) : null,
     s.telegramChatId || null,
+    s.vitrineEnabled ? 1 : 0,
+    s.vitrineSlug || null,
+    s.vitrineTitle || null,
+    s.videoAuto ? 1 : 0,
+    s.videoCta || null,
     s.lastRunAt,
     now,
   );
+}
+
+// ---- Music (royalty-free tracks uploaded by the user) ----
+
+export async function listMusic(userId: number) {
+  const rows = await getDb().prepare(
+    "SELECT id, name, mime, size, created_at FROM offer_agent_music WHERE user_id = ? ORDER BY id DESC",
+  ).all(userId);
+  return rows.map((r: any) => ({ id: Number(r.id), name: r.name, mime: r.mime, size: Number(r.size), createdAt: r.created_at }));
+}
+
+export async function addMusic(userId: number, name: string, mime: string, data: Buffer): Promise<number> {
+  const result = await getDb().prepare(
+    "INSERT INTO offer_agent_music (user_id, name, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(userId, name, mime, data.length, data, new Date().toISOString());
+  return Number(result.lastInsertRowid);
+}
+
+export async function deleteMusic(userId: number, id: number): Promise<boolean> {
+  const result = await getDb().prepare("DELETE FROM offer_agent_music WHERE id = ? AND user_id = ?").run(id, userId);
+  return result.changes > 0;
+}
+
+/** A random track of the user's, or null when they have none. */
+export async function pickMusic(userId: number): Promise<{ data: Buffer; mime: string } | null> {
+  const ids = await getDb().prepare("SELECT id FROM offer_agent_music WHERE user_id = ?").all(userId);
+  if (ids.length === 0) return null;
+  const chosen = (ids[Math.floor(Math.random() * ids.length)] as any).id;
+  const row: any = await getDb().prepare("SELECT data, mime FROM offer_agent_music WHERE id = ?").get(chosen);
+  if (!row?.data) return null;
+  return { data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data), mime: row.mime };
+}
+
+// ---- Rendered videos (files on disk, indexed here) ----
+
+export async function createVideo(userId: number, itemId: string, productName: string): Promise<number> {
+  const result = await getDb().prepare(
+    "INSERT INTO offer_agent_videos (user_id, item_id, product_name, status, created_at) VALUES (?, ?, ?, 'processing', ?)",
+  ).run(userId, itemId, productName, new Date().toISOString());
+  return Number(result.lastInsertRowid);
+}
+
+export async function finishVideo(id: number, data: { status: "ready" | "failed"; fileName?: string; error?: string }) {
+  await getDb().prepare("UPDATE offer_agent_videos SET status = ?, file_name = ?, error = ? WHERE id = ?")
+    .run(data.status, data.fileName ?? null, data.error ?? null, id);
+}
+
+export async function listVideos(userId: number) {
+  return getDb().prepare(
+    "SELECT id, item_id, product_name, file_name, status, error, created_at FROM offer_agent_videos WHERE user_id = ? ORDER BY id DESC LIMIT 30",
+  ).all(userId);
+}
+
+export async function getVideo(userId: number, id: number): Promise<any> {
+  return getDb().prepare("SELECT * FROM offer_agent_videos WHERE id = ? AND user_id = ?").get(id, userId);
+}
+
+export async function deleteVideoRow(userId: number, id: number): Promise<void> {
+  await getDb().prepare("DELETE FROM offer_agent_videos WHERE id = ? AND user_id = ?").run(id, userId);
+}
+
+export async function isVitrineSlugTaken(slug: string, exceptUserId: number): Promise<boolean> {
+  const row = await getDb().prepare("SELECT user_id FROM offer_agent_settings WHERE vitrine_slug = ? AND user_id <> ?").get(slug, exceptUserId);
+  return !!row;
+}
+
+/** Owner of an enabled vitrine, or null (unknown slug, disabled, or paused/banned account). */
+export async function findVitrineOwner(slug: string): Promise<{ userId: number; title: string; ownerName: string } | null> {
+  const row: any = await getDb().prepare(
+    "SELECT s.user_id, s.vitrine_title, u.name FROM offer_agent_settings s JOIN users u ON u.id = s.user_id WHERE s.vitrine_slug = ? AND s.vitrine_enabled = 1 AND (u.account_status IS NULL OR u.account_status = 'active')",
+  ).get(slug);
+  if (!row) return null;
+  return { userId: Number(row.user_id), title: row.vitrine_title || "", ownerName: row.name || "" };
+}
+
+export type VitrineOffer = {
+  itemId: string;
+  name: string;
+  imageUrl: string;
+  price: number;
+  originalPrice: number | null;
+  discount: number;
+  sales: number;
+  rating: number;
+  affiliateUrl: string;
+  postedAt: string;
+};
+
+/** Most recent published offers (any channel), one entry per product. */
+export async function listVitrineOffers(userId: number, sinceIso: string, limit = 40): Promise<VitrineOffer[]> {
+  const rows = await getDb().prepare(
+    "SELECT item_id, product_name, image_url, price, original_price, discount, sales, rating, affiliate_url, posted_at FROM offer_agent_posts WHERE user_id = ? AND status = 'posted' AND posted_at >= ? ORDER BY posted_at DESC, id DESC LIMIT 300",
+  ).all(userId, sinceIso);
+  const seen = new Set<string>();
+  const offers: VitrineOffer[] = [];
+  for (const row of rows as any[]) {
+    const itemId = String(row.item_id);
+    if (seen.has(itemId) || !row.affiliate_url) continue;
+    seen.add(itemId);
+    offers.push({
+      itemId,
+      name: row.product_name || "",
+      imageUrl: row.image_url || "",
+      price: Number(row.price) || 0,
+      originalPrice: row.original_price == null ? null : Number(row.original_price),
+      discount: Number(row.discount) || 0,
+      sales: Number(row.sales) || 0,
+      rating: Number(row.rating) || 0,
+      affiliateUrl: row.affiliate_url,
+      postedAt: row.posted_at,
+    });
+    if (offers.length >= limit) break;
+  }
+  return offers;
 }
 
 export async function markLastRun(userId: number, at: string): Promise<void> {
